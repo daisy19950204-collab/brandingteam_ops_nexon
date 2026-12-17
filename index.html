@@ -2011,7 +2011,7 @@ const DOW_LABEL = ['일','월','화','수','목','금','토'];
 const WORK_TYPES = ['라이브','오프라인 촬영','기획','이미지','롱폼','숏폼','언리얼','회의','etc'];
 /* 롱폼 영상은 히스토리를 쌓기 위해 길이를 반드시 고르게 한다 (종류는 선택) */
 const LONGFORM_LENGTHS = ['2분 미만','2분~5분','5분 이상'];
-const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','티저','현장스케치','개발자노트','가편집/컷편집','리소스용'];
+const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','티저','현장스케치','개발자노트','음원 영상','가편집/컷편집','리소스용'];
 /* 예전 이름 → 현재 이름 (이미 저장된 티켓도 그대로 읽히도록) */
 const LONGFORM_GENRE_ALIASES = {'디렉터 코멘터리':'개발자노트'};
 function needsLongformMeta(types){ return (types || []).includes('롱폼'); }
@@ -2186,7 +2186,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-29';
+const APP_VERSION = 'v2026.12.17-30';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
