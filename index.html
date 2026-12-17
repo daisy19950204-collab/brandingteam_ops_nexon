@@ -239,7 +239,7 @@
     display:inline-block; padding:1px 7px; border-radius:9px; font-size:10.5px; font-weight:800;
     background:#EDEFF3; color:var(--text-dim); border:1px dashed var(--border-strong);
   }
-  .pill.wt-pill.selected{background:var(--wt-color); border-color:var(--wt-color); color:#2A2E35; font-weight:800;}
+  .pill.wt-pill.selected{background:var(--wt-color); border-color:var(--wt-color); color:var(--wt-ink, #2A2E35); font-weight:800;}
   .wt-count-hint{display:none; margin-top:7px; font-size:11px; font-weight:800; color:var(--accent-dark);}
   .wt-count-hint.on{display:block;}
   .pill.reserve-pill{border-style:dashed;}
@@ -854,6 +854,7 @@
   .cleanup-table th{position:sticky; top:0; z-index:1;}
   .cleanup-before{color:var(--text-faint); text-decoration:line-through;}
   .cleanup-after{font-weight:800; color:#1B7A4D;}
+  .qty-badge.wt-qty.wt-dark{background:var(--wtc); border-color:var(--wtc); color:#fff;}
   .qty-badge.wt-qty{
     color:#2A2E35; background:color-mix(in srgb, var(--wtc) 62%, #fff);
     border:1px solid color-mix(in srgb, var(--wtc) 85%, #fff);
@@ -2166,6 +2167,13 @@ const WORK_TYPE_ICONS = {
   '외근':'🚗',
   'etc':'📦'
 };
+/* 바탕이 어두워 글씨를 흰색으로 뒤집어야 하는 유형 */
+const DARK_WORK_TYPES = ['외근'];
+function wtInkStyle(wt){ return DARK_WORK_TYPES.includes(wt) ? 'color:#fff;' : ''; }
+function wtInkOf(t){
+  const first = ticketWorkTypes(t)[0];
+  return (t && t.project === '부재') ? '' : wtInkStyle(first);
+}
 const WORK_TYPE_COLORS = {
   '라이브':'#F3AFAF',
   '오프라인 촬영':'#F6C692',
@@ -2175,7 +2183,7 @@ const WORK_TYPE_COLORS = {
   '이미지':'#A9D9B8',
   '언리얼':'#CBB4E8',
   '회의':'#C7D2E8',
-  '외근':'#9ED3CC',
+  '외근':'#27406E',
   'etc':'#D8C3A5'
 };
 const NO_TYPE_COLOR = '#DBD5CD';
@@ -2229,7 +2237,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-44';
+const APP_VERSION = 'v2026.12.17-45';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -3556,7 +3564,7 @@ function renderMMCard(){
               <div class="mm-graph-track">
                 ${p.types.map(x=>{
                   const pct = x.ratio * 100;
-                  return `<span class="mm-graph-seg" style="width:${pct.toFixed(2)}%; background:${WORK_TYPE_COLORS[x.type]||'#9AA3B0'}"
+                  return `<span class="mm-graph-seg" style="width:${pct.toFixed(2)}%; background:${WORK_TYPE_COLORS[x.type]||'#9AA3B0'};${wtInkStyle(x.type)}"
                             title="${escapeHtml(p.project)} · ${escapeHtml(x.type)} ${fmtRatio(x.ratio)} (${fmtDays(x.days)}일)">${pct >= 13 ? (WORK_TYPE_ICONS[x.type]||'')+' '+escapeHtml(x.type)+' '+fmtRatio(x.ratio) : ''}</span>`;
                 }).join('')}
               </div>
@@ -3714,7 +3722,7 @@ function renderMMCard(){
             <div class="mm-graph-track">
               ${r.types.map(x=>{
                 const pct = x.ratio * 100;
-                return `<span class="mm-graph-seg" style="width:${pct.toFixed(2)}%; background:${WORK_TYPE_COLORS[x.type]||'#9AA3B0'}"
+                return `<span class="mm-graph-seg" style="width:${pct.toFixed(2)}%; background:${WORK_TYPE_COLORS[x.type]||'#9AA3B0'};${wtInkStyle(x.type)}"
                           title="${escapeHtml(r.project)} · ${escapeHtml(x.type)} ${fmtRatio(x.ratio)} (${fmtDays(x.days)}일)">${pct >= 13 ? (WORK_TYPE_ICONS[x.type]||'')+' '+escapeHtml(x.type)+' '+fmtRatio(x.ratio) : ''}</span>`;
               }).join('')}
             </div>
@@ -3895,7 +3903,7 @@ function qtyBadge(t){
   const wts = ticketWorkTypes(t);
   if(wts.length > 1){
     return ' ' + wts.map(wt=>
-      `<span class="qty-badge wt-qty" style="--wtc:${WORK_TYPE_COLORS[wt] || '#C7CCD6'}">${WORK_TYPE_SHORT[wt] || wt}${wtQtyOf(t, wt)}</span>`
+      `<span class="qty-badge wt-qty ${DARK_WORK_TYPES.includes(wt)?'wt-dark':''}" style="--wtc:${WORK_TYPE_COLORS[wt] || '#C7CCD6'}">${WORK_TYPE_SHORT[wt] || wt}${wtQtyOf(t, wt)}</span>`
     ).join('');
   }
   const q = ticketUnitCount(t);
@@ -3917,7 +3925,7 @@ function qtyBadgeAllTypes(t){
   const wts = ticketWorkTypes(t);
   if(!wts.length) return '';
   return ' ' + wts.map(wt=>
-    `<span class="qty-badge wt-qty" style="--wtc:${WORK_TYPE_COLORS[wt] || '#C7CCD6'}">${WORK_TYPE_SHORT[wt] || wt}${wtQtyOf(t, wt)}</span>`
+    `<span class="qty-badge wt-qty ${DARK_WORK_TYPES.includes(wt)?'wt-dark':''}" style="--wtc:${WORK_TYPE_COLORS[wt] || '#C7CCD6'}">${WORK_TYPE_SHORT[wt] || wt}${wtQtyOf(t, wt)}</span>`
   ).join('');
 }
 /* 유형 이름이 이미 옆에 적히는 자리(모바일 카드)에서는 수량만 덧붙인다 */
@@ -5735,7 +5743,7 @@ function renderMobileTicketChip(t){
   const status = ticketStatus(t);
   const color = isAbsence ? NO_TYPE_COLOR : (ticketWorkTypes(t).length ? (WORK_TYPE_COLORS[ticketWorkTypes(t)[0]] || '#666') : NO_TYPE_COLOR);
   const needsResourceCheck = !isAbsence && t.resourceCheckNeeded && (status==='예정');
-  return `<div class="mobile-ticket-chip ${isAbsence?'absence-bar':''} ${status==='완료'?'mobile-chip-done':''}" data-id="${t.id}" style="background:${color};" title="${escapeHtml(t.title)}">${needsResourceCheck?'❗ ':''}${wtPrefixOf(t)}[${escapeHtml(t.project)}] ${escapeHtml(t.title)}</div>`;
+  return `<div class="mobile-ticket-chip ${isAbsence?'absence-bar':''} ${status==='완료'?'mobile-chip-done':''}" data-id="${t.id}" style="background:${color};${wtInkOf(t)}" title="${escapeHtml(t.title)}">${needsResourceCheck?'❗ ':''}${wtPrefixOf(t)}[${escapeHtml(t.project)}] ${escapeHtml(t.title)}</div>`;
 }
 
 /* ---------- 모바일 주간(1주) 보드 : 가로형 ---------- */
@@ -5823,7 +5831,7 @@ function renderMobileWeekBoard(){
       const title = `${t.title} · ${t.project}${wtLabelOf(t)?' · '+wtLabelOf(t):''} · ${fmtFull(t.startDate)}~${fmtFull(t.endDate)}`;
       return `<div class="mw-bar ${isAbs?'absence':''} ${ticketStatus(t)==='완료'?'done':''}" data-id="${t.id}"
                    title="${escapeHtml(title)}"
-                   style="grid-column:${a+1} / span ${span}; grid-row:${lane+1}; background:${color};">
+                   style="grid-column:${a+1} / span ${span}; grid-row:${lane+1}; background:${color};${wtInkOf(t)}">
                 <span>${escapeHtml(label)}</span>
               </div>`;
     }).join('');
@@ -6722,7 +6730,7 @@ function renderContent(){
 function boardLegendHtml(showTypeColors){
   if(showTypeColors === undefined) showTypeColors = true;
   const chipStyle = wt => showTypeColors
-    ? `background:${WORK_TYPE_COLORS[wt]};`
+    ? `background:${WORK_TYPE_COLORS[wt]};${wtInkStyle(wt)}`
     : `background:#fff; border:1.5px solid var(--border); color:var(--text-dim);`;
   const noTypeStyle = showTypeColors
     ? `background:${NO_TYPE_COLOR};`
@@ -6831,7 +6839,7 @@ function renderTwoWeekBoard(){
         return `
           <div class="ticket-bar reserve-bar ${statusCls} ${longformNeedsCheck(t)?'lf-check':''}" data-id="${t.id}" title="${escapeHtml(title)}"
                style="grid-column:${a+1} / ${b+2}; grid-row:${lane+1};">
-            <div class="seg seg-main" style="flex:1 0 0; background:${color};">
+            <div class="seg seg-main" style="flex:1 0 0; background:${color};${wtInkOf(t)}">
               ${showStartBold ? `<span class="edge-date start-edge">${fmtShort(t.startDate)}</span>` : ''}
               <span class="seg-label" style="margin-top:9px;">${wtPrefixOf(t)}<b>[${escapeHtml(t.project)}]</b> ${escapeHtml(t.title)}${qtyBadge(t)}</span>
               ${showEndBold ? `<span class="edge-date end-edge">${fmtShort(t.endDate)}</span>` : ''}
@@ -6897,7 +6905,7 @@ function renderTwoWeekBoard(){
         return `
           <div class="ticket-bar ${statusCls} ${longformNeedsCheck(t)?'lf-check':''}" data-id="${t.id}" title="${escapeHtml(title)}"
                style="grid-column:${totalStartIdx+1} / ${totalEndIdx+2}; grid-row:${lane+1};">
-            <div class="seg seg-main ${isAbsence?'absence-bar':''}" style="flex:1 0 0; background:${color};">
+            <div class="seg seg-main ${isAbsence?'absence-bar':''}" style="flex:1 0 0; background:${color};${wtInkOf(t)}">
               ${showStartBold ? `<span class="edge-date start-edge">${fmtShort(t.startDate)}</span>` : ''}
               <span class="seg-label" style="margin-top:9px;">${wtPrefixOf(t)}<b>[${escapeHtml(t.project)}]</b> ${(isAbsence && t.assignees && t.assignees.length===1) ? escapeHtml(t.assignees[0])+' ' : ''}${escapeHtml(t.title)}${qtyBadge(t)}</span>
               ${showEndBold ? `<span class="edge-date end-edge">${fmtShort(t.endDate)}</span>` : ''}
@@ -7021,7 +7029,7 @@ function renderMonthBoard(){
         return `
           <div class="ticket-bar month-bar ${monthFilterWorker?'':'thin'} ${statusCls}" data-id="${t.id}" title="${escapeHtml(title)}"
                style="grid-column:${s+1} / ${e+2}; grid-row:${lane+2};">
-            <div class="seg seg-main ${isAbsence?'absence-bar':''}" style="flex:1 0 0; background:${color};">
+            <div class="seg seg-main ${isAbsence?'absence-bar':''}" style="flex:1 0 0; background:${color};${wtInkOf(t)}">
               <span class="seg-label">${wtPrefixOf(t)}<b>[${escapeHtml(t.project)}]</b> ${escapeHtml(t.title)}${qtyBadge(t)} <span class="month-bar-assignee">· ${escapeHtml(t.assignees.join(','))}</span></span>
             </div>
             ${segIdx===0 ? `<div class="resize-handle left" data-id="${t.id}" data-edge="start" title="시작일 변경(드래그)"></div>` : ''}
@@ -7137,7 +7145,7 @@ function renderBoardSummary(){
     return `
       <div class="ww-summary">
         ${items.map(x=>`
-          <div class="ww-sum" style="--wtc:${WORK_TYPE_COLORS[x.g.types[0]] || '#C7CCD6'}">
+          <div class="ww-sum ${DARK_WORK_TYPES.includes(x.g.types[0])?'wt-dark':''}" style="--wtc:${WORK_TYPE_COLORS[x.g.types[0]] || '#C7CCD6'}">
             <i>${x.g.icon}</i><b>${x.g.key}</b><em>${x.n}<span>건</span></em>
           </div>`).join('')}
       </div>`;
@@ -8436,7 +8444,7 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
             ${WORK_TYPES.map(wt=>{
               const on = initWorkTypes.includes(wt);
               const q = on ? (t ? wtQtyOf(t, wt) : 1) : 1;
-              return `<div class="pill wt-pill ${on?'selected':''}" data-val="${wt}" style="--wt-color:${WORK_TYPE_COLORS[wt]};">${WORK_TYPE_ICONS[wt]} ${wt}<input type="number" class="wt-qty" min="1" step="1" value="${q}" data-for="${wt}" title="${wt} 수량" ${on?'':'style="display:none;"'}></div>`;
+              return `<div class="pill wt-pill ${on?'selected':''}" data-val="${wt}" style="--wt-color:${WORK_TYPE_COLORS[wt]}; --wt-ink:${DARK_WORK_TYPES.includes(wt)?'#fff':'#2A2E35'};">${WORK_TYPE_ICONS[wt]} ${wt}<input type="number" class="wt-qty" min="1" step="1" value="${q}" data-for="${wt}" title="${wt} 수량" ${on?'':'style="display:none;"'}></div>`;
             }).join('')}
           </div>
           <div class="wt-count-hint" id="wtCountHint"></div>
