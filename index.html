@@ -400,8 +400,8 @@
   .ww-chip em{font-style:normal; font-size:10.5px; font-weight:900; color:var(--text-faint);}
   .ww-chip.selected{background:var(--text); border-color:var(--text); color:#fff;}
   .ww-chip.selected em{color:rgba(255,255,255,.75);}
-  .ww-chip.s-doing.selected{background:var(--accent); border-color:var(--accent);}
-  .ww-chip.s-plan.selected{background:#5B6475; border-color:#5B6475;}
+  .ww-chip.s-doing.selected{background:#2A6FC4; border-color:#2A6FC4;}
+  .ww-chip.s-plan.selected{background:#1B7A4D; border-color:#1B7A4D;}
   .ww-chip.s-done.selected{background:#8A9099; border-color:#8A9099;}
   .ww-group{margin-bottom:16px;}
   .ww-group-head{
@@ -412,8 +412,15 @@
   .ww-table{table-layout:fixed; width:100%;}
   .ww-table .ww-c-proj{width:110px;}
   .ww-table .ww-c-title{width:auto;}
-  .ww-table .ww-c-who{width:120px;}
   .ww-table .ww-c-st{width:94px;}
+  .ww-who{
+    display:inline-flex; align-items:center; gap:4px; margin-right:6px; padding:2px 8px 2px 6px;
+    border-radius:11px; background:color-mix(in srgb, var(--wc, #C7CCD6) 14%, #fff);
+    border:1px solid color-mix(in srgb, var(--wc, #C7CCD6) 45%, #fff);
+    font-size:10.5px; font-weight:800; color:var(--text); white-space:nowrap; vertical-align:middle;
+  }
+  .ww-who i{display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--wc, #C7CCD6); flex:none;}
+  .ww-who.reserve{background:var(--bg); border-color:var(--border-strong); color:var(--text-faint);}
   .ww-table .ww-mid{text-align:center;}
   .ww-table td:not(.ww-mid){overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .ww-table th.ww-sort{cursor:pointer; user-select:none; white-space:nowrap;}
@@ -424,9 +431,9 @@
     display:inline-block; padding:3px 10px; border-radius:11px;
     font-size:10.5px; font-weight:800; white-space:nowrap;
   }
-  .ww-status.doing{background:var(--accent-soft); color:var(--accent-dark); border:1px solid var(--accent);}
-  .ww-status.plan{background:var(--bg); color:var(--text-dim); border:1px solid var(--border-strong);}
-  .ww-status.done{background:#EFF1F4; color:var(--text-faint); border:1px solid var(--border);}
+  .ww-status.doing{background:#E6EFFB; color:#1F5FAE; border:1px solid #9CC0E8;}   /* 작업중 · 파랑 */
+  .ww-status.plan{background:#E3F5EC; color:#1B7A4D; border:1px solid #8FD0AE;}    /* 예정 · 초록 */
+  .ww-status.done{background:#EFF1F4; color:var(--text-faint); border:1px solid var(--border);} /* 완료 · 회색 유지 */
   .mm-summary{
     display:flex; flex-wrap:wrap; gap:8px; margin-bottom:11px;
   }
@@ -2056,7 +2063,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-4';
+const APP_VERSION = 'v2026.12.17-5';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -6606,6 +6613,10 @@ function renderBoardSummary(){
         project: t.project || '',
         title: t.title || '',
         who: isReserveTicket(t) ? '미배정' : (t.assignees || []).join(', '),
+        whoHtml: isReserveTicket(t)
+          ? '<span class="ww-who reserve">미배정</span>'
+          : (t.assignees || []).map(a=>
+              `<span class="ww-who" style="--wc:${WORKER_COLORS[a] || '#C7CCD6'}"><i></i>${escapeHtml(a)}</span>`).join(''),
         reserve: isReserveTicket(t),
         st: ticketStatus(t),
         t
@@ -6616,13 +6627,12 @@ function renderBoardSummary(){
         <div class="ww-group-head"><span>${g.icon}</span>${g.key}<em>${rows.length}건</em></div>
         <table class="simple ww-table">
           <colgroup>
-            <col class="ww-c-proj"><col class="ww-c-title"><col class="ww-c-who"><col class="ww-c-st">
+            <col class="ww-c-proj"><col class="ww-c-title"><col class="ww-c-st">
           </colgroup>
           <thead>
             <tr>
               <th class="ww-sort ${weekWorkSortKey==='project'?'on':''}" data-sort="project">프로젝트${wwArrow('project')}</th>
-              <th class="ww-sort ${weekWorkSortKey==='title'?'on':''}" data-sort="title">제목${wwArrow('title')}</th>
-              <th class="ww-sort ww-mid ${weekWorkSortKey==='worker'?'on':''}" data-sort="worker">작업자${wwArrow('worker')}</th>
+              <th class="ww-sort ${weekWorkSortKey==='worker'?'on':''}" data-sort="worker">담당자 · 제목${wwArrow('worker')}</th>
               <th class="ww-sort ww-mid ${weekWorkSortKey==='status'?'on':''}" data-sort="status">진행상황${wwArrow('status')}</th>
             </tr>
           </thead>
@@ -6630,8 +6640,7 @@ function renderBoardSummary(){
             ${rows.map(r=>`
               <tr class="ticket-row" data-id="${r.id}" style="cursor:pointer;">
                 <td><span class="proj-chip" style="background:${PROJECT_COLORS[r.project] || '#999'}">${escapeHtml(r.project)}</span></td>
-                <td>${r.t.resourceCheckNeeded?'<span class="resource-flag-badge" title="리소스 도착 확인이 필요합니다">❗</span>':''}${escapeHtml(r.title)}${qtyBadge(r.t)}</td>
-                <td class="ww-mid">${r.reserve ? '<span class="reserve-badge">미배정</span>' : escapeHtml(r.who)}</td>
+                <td>${r.t.resourceCheckNeeded?'<span class="resource-flag-badge" title="리소스 도착 확인이 필요합니다">❗</span>':''}${r.whoHtml}${escapeHtml(r.title)}${qtyBadge(r.t)}</td>
                 <td class="ww-mid">${wwStatusChip(r.st)}</td>
               </tr>`).join('')}
           </tbody>
