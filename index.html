@@ -2203,7 +2203,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-32';
+const APP_VERSION = 'v2026.12.17-33';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -7054,17 +7054,30 @@ function renderBoardSummary(){
 
   /* 카드 맨 위에 '롱폼 6 · 숏폼 4 · 이미지 9' 처럼 한눈에 보이는 합계를 올린다.
      아래 표와 같은 필터(진행상황·작업자)를 따른다. */
-  const wwSummary = WEEK_WORK_GROUPS.map(g=>({
-    g,
-    n: wwGroupSum(wwFiltered.filter(t=> ticketWorkTypes(t).some(x=> g.types.includes(x))), g.types)
-  })).filter(x=> x.n > 0);
-  const wwSummaryHtml = wwSummary.length ? `
-    <div class="ww-summary">
-      ${wwSummary.map(x=>`
-        <div class="ww-sum" style="--wtc:${WORK_TYPE_COLORS[x.g.types[0]] || '#C7CCD6'}">
-          <i>${x.g.icon}</i><b>${x.g.key}</b><em>${x.n}<span>건</span></em>
-        </div>`).join('')}
-    </div>` : '';
+  const summaryBandHtml = pool=>{
+    const items = WEEK_WORK_GROUPS.map(g=>({
+      g,
+      n: wwGroupSum(pool.filter(t=> ticketWorkTypes(t).some(x=> g.types.includes(x))), g.types)
+    })).filter(x=> x.n > 0);
+    if(!items.length) return '';
+    return `
+      <div class="ww-summary">
+        ${items.map(x=>`
+          <div class="ww-sum" style="--wtc:${WORK_TYPE_COLORS[x.g.types[0]] || '#C7CCD6'}">
+            <i>${x.g.icon}</i><b>${x.g.key}</b><em>${x.n}<span>건</span></em>
+          </div>`).join('')}
+      </div>`;
+  };
+  const wwSummaryHtml = summaryBandHtml(wwFiltered);
+  /* 담당자를 이번주 작업 현황과 같은 색 배지로 (두 카드가 같은 모양이 되도록) */
+  const whoBadgeHtml = t=>{
+    if(isReserveTicket(t)) return '<span class="ww-who reserve">미배정</span>';
+    const who = t.assignees || [];
+    if(t.project === '부재' && who.length === WORKERS.length)
+      return '<span class="ww-who" style="--wc:#C7CCD6"><i></i>ALL</span>';
+    return who.map(a=>
+      `<span class="ww-who" style="--wc:${WORKER_COLORS[a] || '#C7CCD6'}"><i></i>${escapeHtml(a)}</span>`).join('');
+  };
 
   const wwGroupHtml = WEEK_WORK_GROUPS.map(g=>{
     const rows = wwSortRows(wwFiltered
@@ -7132,28 +7145,33 @@ function renderBoardSummary(){
       })()}</div>`}
     </div>`;
 
+  /* 합계는 이번 달에 걸쳐 있는 작업 전부 (이미 완료한 것까지 포함해서 그 달의 작업량을 본다) */
+  const [upMonthS, upMonthE] = monthRange(0);
+  const upMonthPool = TICKETS.filter(t=>
+    t.project !== '부재' &&
+    t.endDate >= upMonthS && t.startDate <= upMonthE &&
+    (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
+  );
+  const upMonthLabel = `${parseISO(upMonthS).getMonth()+1}월`;
+
   const upcomingCard = `
     <div class="card">
-      <p class="card-title">진행 예정인 티켓</p>
-      <p class="card-sub">상태가 '예정'으로 설정된 티켓 · <span class="resource-flag-badge" style="margin-right:0;">❗ 리소스 확인</span> 표시는 리소스 도착 확인이 필요한 티켓입니다</p>
+      <p class="card-title">이번달 작업 예정</p>
+      <p class="card-sub">위 합계는 ${upMonthLabel}에 걸쳐 있는 작업 전부(완료분 포함) · 아래 표는 아직 시작 전인 '예정' 티켓 · <span class="resource-flag-badge" style="margin-right:0;">❗ 리소스 확인</span> 표시는 리소스 도착 확인이 필요한 티켓입니다</p>
+      ${summaryBandHtml(upMonthPool)}
       ${upcoming.length ? `
       <table class="simple">
-        <thead><tr><th>제목</th><th>프로젝트</th><th>담당자</th><th>시작까지</th><th>리소스</th><th>레퍼런스</th></tr></thead>
+        <thead><tr><th>시작까지</th><th>담당자</th><th>프로젝트</th><th>제목</th><th>리소스</th><th>레퍼런스</th></tr></thead>
         <tbody>
           ${upcoming.map(t=>{
             const dday = businessDaysBetween(today, t.startDate) - 1;
             const needsResourceCheck = !!t.resourceCheckNeeded;
             const isAbsenceRow = t.project==='부재';
-            // 전체 휴가(담당자 전원 부재)는 공간 확보를 위해 담당자를 'ALL'로 표기
-            const assigneeLabel = (t.project==='부재' && t.assignees && t.assignees.length===WORKERS.length)
-              ? 'ALL'
-              : (t.assignees||[]).join(', ');
-            const assigneeHtml = isReserveTicket(t) ? '<span class="reserve-badge">미배정</span>' : escapeHtml(assigneeLabel);
             return `<tr class="ticket-row ${needsResourceCheck?'tr-resource-alert':''} ${isAbsenceRow?'tr-absence':''}" data-id="${t.id}" style="cursor:pointer;">
+              <td style="min-width:86px; white-space:nowrap;">${fmtShort(t.startDate)} (D-${Math.max(dday,0)})</td>
+              <td style="min-width:84px;">${whoBadgeHtml(t)}</td>
+              <td style="min-width:46px;"><b class="ww-proj" style="color:${PROJECT_COLORS[t.project] || '#555'}">${escapeHtml(t.project)}</b></td>
               <td>${needsResourceCheck?'<span class="resource-flag-badge" title="리소스 마감일까지 도착 확인이 필요합니다">❗ 리소스 확인</span>':''}${wtPrefixOf(t)}${escapeHtml(t.title)}${qtyBadge(t)}</td>
-              <td style="min-width:58px;"><span class="proj-chip" style="background:${PROJECT_COLORS[t.project]}">${t.project}</span></td>
-              <td>${assigneeHtml}</td>
-              <td style="min-width:82px;">${fmtShort(t.startDate)} (D-${Math.max(dday,0)})</td>
               <td>${renderResourceCell(t)}</td>
               <td>${renderResourceField((t.referenceLinks&&t.referenceLinks.length)?t.referenceLinks:t.referenceLink, '레퍼런스')}</td>
             </tr>`;
