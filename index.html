@@ -2179,7 +2179,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-25';
+const APP_VERSION = 'v2026.12.17-26';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -6905,6 +6905,12 @@ function renderBoardSummary(){
     ? weekPool
     : weekPool.filter(t=> (t.assignees || []).includes(w)));
 
+  /* 같은 진행상황 안에서는 작업자 순서(보드에 쓰는 순서)대로, 미배정은 맨 뒤 */
+  const wwWorkerRank = r=>{
+    if(r.reserve) return 999;
+    const i = WORKERS.indexOf((r.t.assignees || [])[0]);
+    return i === -1 ? 998 : i;
+  };
   const wwSortRows = rows=>{
     const dir = weekWorkSortDesc ? -1 : 1;
     return rows.sort((a,b)=>{
@@ -6914,6 +6920,8 @@ function renderBoardSummary(){
       else if(weekWorkSortKey === 'status') r = (WEEK_STATUS_ORDER[a.st] ?? 9) - (WEEK_STATUS_ORDER[b.st] ?? 9);
       else r = String(a.who).localeCompare(String(b.who), 'ko');     // worker
       if(r !== 0) return r * dir;
+      const wr = wwWorkerRank(a) - wwWorkerRank(b);                  // 그 다음은 작업자 순서
+      if(wr !== 0) return wr;
       return String(a.title).localeCompare(String(b.title), 'ko');   // 같으면 제목순 고정
     });
   };
