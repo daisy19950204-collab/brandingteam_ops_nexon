@@ -2035,7 +2035,7 @@ function persistenceAvailable(){ return Backend && Backend.ready && Backend.kind
 function storageAvailable(){ return artifactStorageAvailable(); }
 
 const DOW_LABEL = ['일','월','화','수','목','금','토'];
-const WORK_TYPES = ['라이브','오프라인 촬영','기획','이미지','롱폼','숏폼','언리얼','회의','etc'];
+const WORK_TYPES = ['라이브','오프라인 촬영','기획','이미지','롱폼','숏폼','언리얼','회의','외근','etc'];
 /* 롱폼 영상은 히스토리를 쌓기 위해 길이를 반드시 고르게 한다 (종류는 선택) */
 const LONGFORM_LENGTHS = ['2분 미만','2분~5분','5분 이상'];
 const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','티저','현장스케치','개발자노트','음원 영상','가편집/컷편집','리소스용'];
@@ -2148,6 +2148,7 @@ const WORK_TYPE_ICONS = {
   '이미지':'🎨',
   '언리얼':'🧩',
   '회의':'🗣️',
+  '외근':'🚗',
   'etc':'📦'
 };
 const WORK_TYPE_COLORS = {
@@ -2159,6 +2160,7 @@ const WORK_TYPE_COLORS = {
   '이미지':'#A9D9B8',
   '언리얼':'#CBB4E8',
   '회의':'#C7D2E8',
+  '외근':'#9ED3CC',
   'etc':'#D8C3A5'
 };
 const NO_TYPE_COLOR = '#DBD5CD';
@@ -2212,7 +2214,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-42';
+const APP_VERSION = 'v2026.12.17-43';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -2814,7 +2816,7 @@ const NEXON_TYPE_MAP = {
   '롱폼':'콘텐츠/마케팅', '숏폼':'콘텐츠/마케팅', '라이브':'콘텐츠/마케팅',
   '오프라인 촬영':'콘텐츠/마케팅', 'etc':'콘텐츠/마케팅',
   '이미지':'디자인', '언리얼':'디자인',
-  '기획':'기획', '회의':'PM'
+  '기획':'기획', '회의':'PM', '외근':'PM'
 };
 /* 업무 유형별 기본 스킬·툴 */
 /* 넥슨 인사시스템 '스킬 목록' DB에서 가져온 공식 스킬 명칭 (검색·선택용) */
@@ -2902,6 +2904,7 @@ const NEXON_SKILL_MAP = {
   '기획':['영상제작 - 기획','게임마케팅 콘텐츠 기획/제작/운영','컷신연출 - 콘티(스토리텔링)','Notion',
          'MS PowerPoint','Claude','게임마케팅 크리에이티브','미디어 플래닝'],
   '회의':['Notion','Slack','MS PowerPoint','MS Excel'],
+  '외근':['Notion','Slack','MS Excel'],
   'etc':['Notion','MS Excel','MS PowerPoint','Claude','AI Image Generate']
 };
 /* 업무 유형만으로는 부족하므로, 티켓 제목·내용의 단어를 보고 알맞은 스킬을 더 제안한다.
@@ -2974,6 +2977,7 @@ const NEXON_WORK_PHRASE = {
   '언리얼':        n=> `언리얼 엔진 시네마틱 ${n}건 제작`,
   '기획':          n=> `콘텐츠 기획 및 구성안 작성`,
   '회의':          n=> `업무 회의 진행 및 일정 조율`,
+  '외근':          n=> `외부 미팅·현장 방문 ${n > 1 ? n + '회 ' : ''}진행`,
   'etc':           n=> ''            // 포괄적 표현은 쓰지 않는다 (제목으로 설명)
 };
 function nexonPhrase(qty){
@@ -3869,9 +3873,9 @@ function qtyBadgeForTypes(t, types){
   return n > 1 ? ` <span class="qty-badge">X${n}</span>` : '';
 }
 /* 날짜를 미루기 어려운 일정(회의·촬영)은 표에서 줄 전체를 강조한다 */
-const FIXED_EVENT_TYPES = ['회의','오프라인 촬영','라이브'];
+const FIXED_EVENT_TYPES = ['회의','외근','오프라인 촬영','라이브'];
 function isFixedEventTicket(t){ return ticketWorkTypes(t).some(wt=> FIXED_EVENT_TYPES.includes(wt)); }
-/* 아이콘이 없는 자리(이번달 작업 예정)에서는 1건짜리도 유형을 적는다 */
+/* 아이콘이 없는 자리(이번달 작업 현황)에서는 1건짜리도 유형을 적는다 */
 function qtyBadgeAllTypes(t){
   const wts = ticketWorkTypes(t);
   if(!wts.length) return '';
@@ -7025,7 +7029,7 @@ function renderBoardSummary(){
     {key:'숏폼',   icon:'📱', types:['숏폼']},
     {key:'이미지', icon:'🎨', types:['이미지']},
     {key:'기획',   icon:'📝', types:['기획']},
-    {key:'기타',   icon:'📦', types:['언리얼','회의','etc']}
+    {key:'기타',   icon:'📦', types:['언리얼','회의','외근','etc']}
   ];
   const WEEK_STATUS_ORDER = {'예정':0, '보류':1, '완료':2};
 
