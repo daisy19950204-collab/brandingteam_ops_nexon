@@ -808,6 +808,13 @@
   .csv-copy-btn{background:#1B7A4D !important; border-color:#1B7A4D !important; color:#fff !important; font-weight:800;}
   .csv-copy-btn:hover{background:#176840 !important;}
   .csv-hint{font-size:11.5px; font-weight:800; color:var(--text-dim);}
+  .cleanup-modal{max-width:760px; width:92vw;}
+  .cleanup-note{font-size:12.5px; font-weight:700; color:var(--text-dim); margin:0 0 12px; line-height:1.6;}
+  .cleanup-list{max-height:52vh; overflow:auto; border:1px solid var(--border); border-radius:9px;}
+  .cleanup-table{width:100%; font-size:12px;}
+  .cleanup-table th{position:sticky; top:0; z-index:1;}
+  .cleanup-before{color:var(--text-faint); text-decoration:line-through;}
+  .cleanup-after{font-weight:800; color:#1B7A4D;}
   .qty-badge.wt-qty{
     color:#2A2E35; background:color-mix(in srgb, var(--wtc) 62%, #fff);
     border:1px solid color-mix(in srgb, var(--wtc) 85%, #fff);
@@ -2179,7 +2186,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-26';
+const APP_VERSION = 'v2026.12.17-29';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -2946,15 +2953,47 @@ function nexonPhrase(qty){
     .filter(Boolean)
     .join(' / ');
 }
-/* 제목 앞에 붙은 프로젝트 코드·이름이 중복되지 않게 떼어낸다 */
+/* 프로젝트마다 제목에서 떼어낼 이름들 (코드·정식명 외에 평소 쓰는 줄임말까지) */
+const PROJECT_TITLE_ALIASES = {
+  'SA'  : ['서든어택','서든'],
+  'SAZ' : ['서든어택 제로 포인트','서든어택 제로포인트','서든어택제로포인트','서든어택 제로','제로 포인트','제로포인트','서든어택','서든'],
+  'TFD' : ['퍼스트 디센던트','퍼스트디센던트','퍼디','first descendant'],
+  'OW'  : ['오버워치','옵치','overwatch'],
+  'CSO' : ['카운터스트라이크 온라인','카운터 스트라이크 온라인','counter-strike online','counter strike online','카스온라인','카스 온라인','CS온라인','CS 온라인','cs online','CSOnline','CS:O','씨에스온라인','카스'],
+  'TF'  : ['더 파이널스','더파이널스','the finals'],
+  'ARC' : ['아크 레이더스','아크레이더스','arc raiders'],
+  'NW'  : ['프로젝트 낙원','낙원'],
+  '공통': ['슈터본부 공통','슈터본부공통']
+};
+function escapeRegExpStr(v){ return String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+/* 그 프로젝트에서 떼어낼 이름들. 긴 이름부터 지워야 '서든어택 제로 포인트'가 '서든어택'에 잘리지 않는다 */
+function projectTitleTokens(code){
+  const list = [nexonWorkPrefix(code), nexonProjectName(code), code]
+    .concat(PROJECT_TITLE_ALIASES[code] || [])
+    .filter(Boolean)
+    .map(x=> String(x).trim());
+  return [...new Set(list)].sort((a,b)=> b.length - a.length);
+}
+/* 제목 앞에 붙은 프로젝트 코드·이름이 중복되지 않게 떼어낸다.
+   '[SA] 서든어택 매드무비' 처럼 겹쳐 적은 경우도 반복해서 걷어낸다.
+   전부 지워져 제목이 비어버릴 때는 원래 제목을 그대로 둔다. */
 function stripProjectPrefix(title, code){
-  let t = String(title || '').trim();
-  const names = [nexonWorkPrefix(code), nexonProjectName(code), code].filter(Boolean);
-  names.forEach(n=>{
-    const re = new RegExp('^' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[\\s:·\\-–—]*', 'i');
-    t = t.replace(re, '');
-  });
-  return t.trim();
+  const original = String(title || '').trim();
+  if(!code) return original;
+  let t = original;
+  const names = projectTitleTokens(code);
+  for(let guard = 0; guard < 6; guard++){
+    let hit = false;
+    for(const n of names){
+      const re = new RegExp('^[\\[\\(【]?\\s*' + escapeRegExpStr(n) + '\\s*[\\]\\)】]?[\\s:·∙|,\\-–—_]*', 'i');
+      if(!re.test(t)) continue;
+      const rest = t.replace(re, '').trim();
+      if(!rest) return t;          // 이름만 남은 제목은 건드리지 않는다
+      t = rest; hit = true; break;
+    }
+    if(!hit) break;
+  }
+  return t.trim() || original;
 }
 function nexonWorkText(t){
   const wts = ticketWorkTypes(t);
@@ -5293,6 +5332,71 @@ function csvMonthTickets(offset){
                   String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
 }
 
+/* ===================== 기존 티켓 제목 일괄 정리 =====================
+   이미 저장된 티켓 중 제목 앞에 프로젝트명이 또 적힌 것을 찾아
+   무엇이 어떻게 바뀌는지 먼저 보여주고, 확인을 받은 뒤에만 고친다. */
+function findTitleCleanupTargets(){
+  return TICKETS
+    .filter(t=> t.project && t.project !== '부재')
+    .map(t=>({t, before: String(t.title || '').trim(), after: stripProjectPrefix(t.title, t.project)}))
+    .filter(x=> x.after && x.after !== x.before);
+}
+function openTitleCleanup(){
+  const targets = findTitleCleanupTargets();
+  if(!targets.length){
+    showToast('제목에 프로젝트명이 중복된 티켓이 없습니다');
+    return;
+  }
+  const ov = document.createElement('div');
+  ov.className = 'overlay open';
+  ov.id = 'cleanupOverlay';
+  ov.innerHTML = `
+    <div class="modal cleanup-modal">
+      <div class="modal-head"><h3>🧹 제목 프로젝트명 정리</h3></div>
+      <div class="modal-body">
+        <p class="cleanup-note">
+          기존 티켓 <b>${targets.length}건</b>의 제목 앞에 프로젝트명이 중복되어 있습니다.
+          아래처럼 바꿔서 저장할까요? 프로젝트 칸은 그대로 두고 제목만 바꿉니다.
+        </p>
+        <div class="cleanup-list">
+          <table class="simple cleanup-table">
+            <thead><tr><th>프로젝트</th><th>지금 제목</th><th>바뀔 제목</th></tr></thead>
+            <tbody>
+              ${targets.map(x=>`
+                <tr>
+                  <td><b style="color:${PROJECT_COLORS[x.t.project] || '#555'}">${escapeHtml(x.t.project)}</b></td>
+                  <td class="cleanup-before">${escapeHtml(x.before)}</td>
+                  <td class="cleanup-after">${escapeHtml(x.after)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div></div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" id="cleanupCancel">취소</button>
+          <button type="button" class="btn btn-primary" id="cleanupApply">${targets.length}건 정리하고 저장</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  const close = ()=> ov.remove();
+  ov.querySelector('#cleanupCancel').onclick = close;
+  ov.addEventListener('mousedown', e=>{ if(e.target === ov) close(); });
+  ov.querySelector('#cleanupApply').onclick = async ()=>{
+    const btn = ov.querySelector('#cleanupApply');
+    btn.disabled = true;
+    btn.textContent = '저장 중…';
+    const now = new Date().toISOString();
+    targets.forEach(x=>{ x.t.title = x.after; x.t.updatedAt = now; });
+    close();
+    const ok = await persistWithProgress(true, '제목을 정리해 저장하는 중입니다.');
+    renderApp();
+    notifySaveResult(ok, `제목 ${targets.length}건을 정리했습니다`);
+  };
+}
+
 async function copyTextToClipboard(text){
   try{
     await navigator.clipboard.writeText(text);
@@ -7402,6 +7506,7 @@ function renderDashboard(){
   const csvMonthDate = new Date(year, now.getMonth()+csvCardMonthOffset, 1);
   const csvMonthLabel = `${csvMonthDate.getFullYear()}년 ${csvMonthDate.getMonth()+1}월`;
   const csvRowCount = csvMonthTickets(csvCardMonthOffset).length;
+  const titleCleanupCount = findTitleCleanupTargets().length;
 
   return `
     <div class="card" id="csvCard">
@@ -7417,6 +7522,7 @@ function renderDashboard(){
       <p class="card-sub">그 달에 걸쳐 있는 티켓을 모든 항목(${TICKET_CSV_COLUMNS.length}개 열)과 함께 CSV로 복사합니다 · 엑셀·시트에 바로 붙여넣어 분석용으로 쓰세요 · 부재·예비 티켓도 포함됩니다</p>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <button type="button" class="save-panel-btn primary csv-copy-btn" id="csvCopyBtn" style="flex:0 0 auto;">📋 CSV 복사</button>
+        <button type="button" class="save-panel-btn" id="titleCleanupBtn" style="flex:0 0 auto;">🧹 제목 프로젝트명 정리${titleCleanupCount ? ` (${titleCleanupCount}건)` : ''}</button>
         <span class="csv-hint" id="csvCopyHint"></span>
       </div>
     </div>
@@ -8098,6 +8204,8 @@ function wireDashboardWorkerCardNav(){
     const csvNext = document.getElementById('csvCardNext');
     if(csvPrev) csvPrev.onclick = ()=>{ csvCardMonthOffset--; renderContent(); };
     if(csvNext) csvNext.onclick = ()=>{ csvCardMonthOffset++; renderContent(); };
+    const cleanupBtn = document.getElementById('titleCleanupBtn');
+    if(cleanupBtn) cleanupBtn.onclick = ()=> openTitleCleanup();
     const csvBtn = document.getElementById('csvCopyBtn');
     if(csvBtn) csvBtn.onclick = async ()=>{
       const list = csvMonthTickets(csvCardMonthOffset);
@@ -8824,8 +8932,11 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
 
     const now = new Date().toISOString();
     const isAbsenceSave = selProject === '부재';
+    /* 제목에 프로젝트명을 또 적었으면 저장할 때 떼어낸다 (보드에 프로젝트가 따로 표시되므로) */
+    const savedTitle = isAbsenceSave ? title : stripProjectPrefix(title, selProject);
+    if(savedTitle !== title) showToast(`제목에서 프로젝트명을 뺐습니다 → ${savedTitle}`);
     const payload = {
-      title, project:selProject, assignees:selAssignees,
+      title: savedTitle, project:selProject, assignees:selAssignees,
       status: isAbsenceSave ? null : selStatus,
       body: (overlay.querySelector('#fBody') ? overlay.querySelector('#fBody').value.trim() : ''),
       sbFiles: cleanAttachList(),
