@@ -385,6 +385,10 @@
   .mm-rank u{text-decoration:none; font-size:11px; font-weight:700; color:var(--text-faint); flex:none; min-width:92px; text-align:right;}
   .mm-graph-num.top-type{font-size:11.5px; font-weight:800; color:var(--text-dim);}
   /* ---------- 이번주 작업 현황 ---------- */
+  .lf-pill, .lf-genre{font-size:11.5px;}
+  .lf-pill.selected{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .lf-genre.selected{background:var(--text); border-color:var(--text); color:#fff;}
+  #lfFieldWrapper label{display:block;}
   .ww-range{font-size:11.5px; font-weight:700; color:var(--text-faint); margin-left:7px;}
   .ww-filters{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;}
   .ww-chip{
@@ -405,6 +409,13 @@
     font-size:12.5px; font-weight:900; border-bottom:2px solid var(--border-strong); margin-bottom:2px;
   }
   .ww-group-head em{font-style:normal; font-size:10.5px; font-weight:700; color:var(--text-faint);}
+  .ww-table{table-layout:fixed; width:100%;}
+  .ww-table .ww-c-proj{width:110px;}
+  .ww-table .ww-c-title{width:auto;}
+  .ww-table .ww-c-who{width:120px;}
+  .ww-table .ww-c-st{width:94px;}
+  .ww-table .ww-mid{text-align:center;}
+  .ww-table td:not(.ww-mid){overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .ww-table th.ww-sort{cursor:pointer; user-select:none; white-space:nowrap;}
   .ww-table th.ww-sort:hover{color:var(--accent-dark);}
   .ww-table th.ww-sort.on{color:var(--accent-dark);}
@@ -1934,6 +1945,11 @@ function storageAvailable(){ return artifactStorageAvailable(); }
 
 const DOW_LABEL = ['일','월','화','수','목','금','토'];
 const WORK_TYPES = ['라이브','오프라인 촬영','기획','이미지','롱폼','숏폼','언리얼','회의','etc'];
+/* 롱폼 영상은 히스토리를 쌓기 위해 길이를 반드시 고르게 한다 (종류는 선택) */
+const LONGFORM_LENGTHS = ['2분 미만','2분~5분','5분 이상'];
+const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','현장스케치','디렉터 코멘터리'];
+function needsLongformMeta(types){ return (types || []).includes('롱폼'); }
+function ticketVideoGenres(t){ return (t && Array.isArray(t.videoGenres)) ? t.videoGenres.filter(Boolean) : []; }
 /* 업무 유형은 여러 개를 함께 고를 수 있다 (예: 롱폼 + 숏폼 + 이미지가 한 건으로 들어오는 경우).
    - 실제 값은 workTypes 배열에 담고, 예전 데이터 호환을 위해 workType 에는 첫 번째 유형을 그대로 둔다.
    - 통계에서는 유형 하나당 1건으로 세므로, 유형 2개짜리 티켓은 2건으로 집계된다. */
@@ -2040,7 +2056,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-1';
+const APP_VERSION = 'v2026.12.17-4';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -3795,7 +3811,7 @@ function plainField(val){
   if(Array.isArray(val)) return val.filter(Boolean).join(' | ');
   return val || '';
 }
-const CSV_HEADERS = ['제목','프로젝트','업무 유형','담당자','시작일','마감일','예상 작업일수','실 작업일수','상태','리소스','레퍼런스','SB·기획','첨부파일','내용','사이즈·포맷'];
+const CSV_HEADERS = ['제목','프로젝트','업무 유형','영상 길이','영상 종류','담당자','시작일','마감일','예상 작업일수','실 작업일수','상태','리소스','레퍼런스','SB·기획','첨부파일','내용','사이즈·포맷'];
 function ticketToCSVRow(t){
   const status = ticketStatus(t);
   const days = expectedWorkDays(t);
@@ -3804,6 +3820,8 @@ function ticketToCSVRow(t){
     t.title || '',
     t.project || '',
     wtLabelOf(t),
+    t.videoLength || '',
+    ticketVideoGenres(t).join(' | '),
     (t.assignees||[]).join(', '),
     t.startDate || '',
     t.endDate || '',
@@ -4049,7 +4067,7 @@ function detectDeletions(prevIds){
 const FIELD_LABELS = {
   title:'제목', project:'프로젝트', assignees:'담당자', workType:'업무 유형', status:'상태',
   startDate:'시작일', endDate:'마감일', actualEndDate:'완료일', memo:'리소스 링크',
-  resourceLinks:'리소스 링크', sb:'SB·기획', body:'내용', sbFiles:'첨부파일', resourceDeadline:'리소스 마감일',
+  resourceLinks:'리소스 링크', sb:'SB·기획', body:'내용', sbFiles:'첨부파일', videoLength:'영상 길이', videoGenres:'영상 종류', resourceDeadline:'리소스 마감일',
   resourceCheckNeeded:'리소스 확인 필요', spec:'사이즈·포맷', referenceLink:'참고 링크',
   referenceLinks:'참고 링크', weekendSat:'토요일 작업', weekendSun:'일요일 작업', qty:'수량'
 };
@@ -6541,11 +6559,12 @@ function renderBoardSummary(){
      이번 주(월~일)에 걸쳐 있는 티켓을 업무 유형별로 묶어 보여준다.
      유형이 여러 개인 티켓은 각 유형 묶음에 모두 나타난다. */
   const WEEK_WORK_GROUPS = [
+    {key:'촬영',   icon:'🎥', types:['오프라인 촬영','라이브']},
+    {key:'롱폼',   icon:'🎬', types:['롱폼']},
+    {key:'숏폼',   icon:'📱', types:['숏폼']},
     {key:'이미지', icon:'🎨', types:['이미지']},
     {key:'기획',   icon:'📝', types:['기획']},
-    {key:'영상',   icon:'🎬', types:['롱폼','숏폼','언리얼']},
-    {key:'촬영',   icon:'🎥', types:['오프라인 촬영','라이브']},
-    {key:'기타',   icon:'📦', types:['회의','etc']}
+    {key:'기타',   icon:'📦', types:['언리얼','회의','etc']}
   ];
   const WEEK_STATUS_ORDER = {'작업중':0, '예정':1, '완료':2};
 
@@ -6596,12 +6615,15 @@ function renderBoardSummary(){
       <div class="ww-group">
         <div class="ww-group-head"><span>${g.icon}</span>${g.key}<em>${rows.length}건</em></div>
         <table class="simple ww-table">
+          <colgroup>
+            <col class="ww-c-proj"><col class="ww-c-title"><col class="ww-c-who"><col class="ww-c-st">
+          </colgroup>
           <thead>
             <tr>
               <th class="ww-sort ${weekWorkSortKey==='project'?'on':''}" data-sort="project">프로젝트${wwArrow('project')}</th>
               <th class="ww-sort ${weekWorkSortKey==='title'?'on':''}" data-sort="title">제목${wwArrow('title')}</th>
-              <th class="ww-sort ${weekWorkSortKey==='worker'?'on':''}" data-sort="worker">작업자${wwArrow('worker')}</th>
-              <th class="ww-sort ${weekWorkSortKey==='status'?'on':''}" data-sort="status">진행상황${wwArrow('status')}</th>
+              <th class="ww-sort ww-mid ${weekWorkSortKey==='worker'?'on':''}" data-sort="worker">작업자${wwArrow('worker')}</th>
+              <th class="ww-sort ww-mid ${weekWorkSortKey==='status'?'on':''}" data-sort="status">진행상황${wwArrow('status')}</th>
             </tr>
           </thead>
           <tbody>
@@ -6609,8 +6631,8 @@ function renderBoardSummary(){
               <tr class="ticket-row" data-id="${r.id}" style="cursor:pointer;">
                 <td><span class="proj-chip" style="background:${PROJECT_COLORS[r.project] || '#999'}">${escapeHtml(r.project)}</span></td>
                 <td>${r.t.resourceCheckNeeded?'<span class="resource-flag-badge" title="리소스 도착 확인이 필요합니다">❗</span>':''}${escapeHtml(r.title)}${qtyBadge(r.t)}</td>
-                <td>${r.reserve ? '<span class="reserve-badge">미배정</span>' : escapeHtml(r.who)}</td>
-                <td>${wwStatusChip(r.st)}</td>
+                <td class="ww-mid">${r.reserve ? '<span class="reserve-badge">미배정</span>' : escapeHtml(r.who)}</td>
+                <td class="ww-mid">${wwStatusChip(r.st)}</td>
               </tr>`).join('')}
           </tbody>
         </table>
@@ -7214,7 +7236,7 @@ function getFilteredSearchTickets(){
     if(searchTypeFilters.length && !ticketWorkTypes(t).some(w=> searchTypeFilters.includes(w))) return false;
     if(searchWorkerFilters.length && !(t.assignees||[]).some(a=> searchWorkerFilters.includes(a))) return false;
     if(q){
-      const hay = [t.title, t.project, ...(t.assignees||[]), t.memo||'', t.sb||'', t.body||'', t.spec||'', t.referenceLink||'', ...((t.resourceLinks)||[]), ...((t.referenceLinks)||[])].join(' ').toLowerCase();
+      const hay = [t.title, t.project, ...(t.assignees||[]), t.videoLength||'', ...ticketVideoGenres(t), t.memo||'', t.sb||'', t.body||'', t.spec||'', t.referenceLink||'', ...((t.resourceLinks)||[]), ...((t.referenceLinks)||[])].join(' ').toLowerCase();
       if(!hay.includes(q)) return false;
     }
     // 기간 필터: [searchStartFilter, searchEndFilter] 구간과 겹치는 티켓만 표시
@@ -7739,6 +7761,16 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
           </div>
           <div class="wt-count-hint" id="wtCountHint"></div>
         </div>
+        <div class="field compact-field" id="lfFieldWrapper" style="display:none;">
+          <label>영상 길이 <span class="hint">(롱폼 필수)</span></label>
+          <div class="pill-group tight" id="fVideoLength">
+            ${LONGFORM_LENGTHS.map(x=>`<div class="pill lf-pill ${(t && t.videoLength)===x?'selected':''}" data-val="${x}">${x}</div>`).join('')}
+          </div>
+          <label style="margin-top:9px;">영상 종류 <span class="hint">(선택)</span></label>
+          <div class="pill-group tight" id="fVideoGenre">
+            ${LONGFORM_GENRES.map(x=>`<div class="pill lf-genre ${ticketVideoGenres(t).includes(x)?'selected':''}" data-val="${x}">${x}</div>`).join('')}
+          </div>
+        </div>
         <div class="field compact-field ${t?'':'required-field'}" id="assigneeFieldWrapper">
           <label>담당자</label>
           <div class="pill-group" id="fAssignee">
@@ -7844,6 +7876,8 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
   let selAssignees = [...initAssignees];
   let selWorkTypes = [...initWorkTypes];
   let sbFiles = t && Array.isArray(t.sbFiles) ? t.sbFiles.map(f=>({...f})) : [];
+  let selVideoLength = (t && t.videoLength) || '';
+  let selVideoGenres = ticketVideoGenres(t);
   function primarySelWorkType(){ return selWorkTypes[0] || null; }
 
   function updateFieldsForProject(){
@@ -7936,6 +7970,30 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     hint.textContent = `총 ${total}건`;
     hint.classList.add('on');
   }
+  /* 롱폼을 고르면 영상 길이·종류 칸이 나타난다 */
+  function syncLongformField(){
+    const box = overlay.querySelector('#lfFieldWrapper');
+    if(!box) return;
+    const show = needsLongformMeta(selWorkTypes) && selProject !== '부재' && !isDedicatedAbsenceEntry;
+    box.style.display = show ? 'block' : 'none';
+    if(!show){ selVideoLength = ''; selVideoGenres = []; }
+  }
+  overlay.querySelectorAll('#fVideoLength .lf-pill').forEach(el=>{
+    el.onclick = ()=>{
+      const v = el.dataset.val;
+      selVideoLength = (selVideoLength === v) ? '' : v;      // 다시 누르면 해제
+      overlay.querySelectorAll('#fVideoLength .lf-pill').forEach(x=>
+        x.classList.toggle('selected', x.dataset.val === selVideoLength));
+    };
+  });
+  overlay.querySelectorAll('#fVideoGenre .lf-genre').forEach(el=>{
+    el.onclick = ()=>{
+      const v = el.dataset.val;
+      const i = selVideoGenres.indexOf(v);
+      if(i > -1) selVideoGenres.splice(i, 1); else selVideoGenres.push(v);
+      el.classList.toggle('selected', selVideoGenres.includes(v));
+    };
+  });
   overlay.querySelectorAll('#fWorkTypes .wt-pill').forEach(el=>{
     const v = el.dataset.val;
     const qtyEl = el.querySelector('.wt-qty');
@@ -7951,6 +8009,7 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
       }
       el.classList.toggle('selected', selWorkTypes.includes(v));
       syncWorkTypeHint();
+      syncLongformField();
       updateDays(); updateActualDays();
     };
     if(qtyEl){
@@ -8078,7 +8137,7 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
   function applyReadOnlyLock(){
     if(!READ_ONLY) return;
     overlay.querySelectorAll('input, select, textarea').forEach(el=>{ el.disabled = true; });
-    overlay.querySelectorAll('.pill, .wt-pill').forEach(el=>{ el.style.pointerEvents = 'none'; el.style.opacity = '.85'; });
+    overlay.querySelectorAll('.pill, .wt-pill, .lf-pill, .lf-genre').forEach(el=>{ el.style.pointerEvents = 'none'; el.style.opacity = '.85'; });
     overlay.querySelectorAll('.add-link-btn, .remove-link-btn, .attach-del, #sbAttachBtn').forEach(el=> el.style.display = 'none');
     const sv = overlay.querySelector('#mSave'); if(sv) sv.style.display = 'none';
     const dl = overlay.querySelector('#mDelete'); if(dl) dl.style.display = 'none';
@@ -8103,6 +8162,8 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     markRequired('titleFieldWrapper', !!val('#fTitle'));
     markRequired('projectFieldWrapper', !!selProject);
     markRequired('workTypeFieldWrapper', isAbs || selWorkTypes.length > 0);
+    const lfNeeded = !isAbs && needsLongformMeta(selWorkTypes);
+    markRequired('lfFieldWrapper', !lfNeeded || !!selVideoLength);
     markRequired('assigneeFieldWrapper', selAssignees.length > 0);
     markRequired('startDateFieldWrapper', !!val('#fStart'));
     markRequired('endDateFieldWrapper', !!val('#fEnd'));
@@ -8110,6 +8171,7 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
   ['input','change','click'].forEach(ev=>{
     overlay.addEventListener(ev, ()=> setTimeout(refreshRequiredMarks, 0));
   });
+  syncLongformField();
   refreshRequiredMarks();
 
   const initialResourceLinks = t ? ((t.resourceLinks&&t.resourceLinks.length)?t.resourceLinks:[t.memo||'']) : [''];
@@ -8320,6 +8382,8 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     if(start && end && end < start) errors.push('마감일은 시작일보다 빠를 수 없습니다.');
     if(selStatus==='완료' && start && actualEnd && actualEnd < start) errors.push('완료일은 시작일보다 빠를 수 없습니다.');
     if(!selWorkTypes.length && selProject!=='부재') errors.push('업무 유형을 1개 이상 선택해주세요.');
+    if(selProject!=='부재' && needsLongformMeta(selWorkTypes) && !selVideoLength)
+      errors.push('롱폼 영상은 영상 길이를 선택해주세요.');
 
     if(errors.length){
       errEl.style.display = 'block';
@@ -8349,6 +8413,8 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
       workType: isAbsenceSave ? null : primarySelWorkType(),
       workTypes: isAbsenceSave ? [] : [...selWorkTypes],
       workTypeQty: isAbsenceSave ? {} : workTypeQty,
+      videoLength: (!isAbsenceSave && needsLongformMeta(selWorkTypes)) ? selVideoLength : null,
+      videoGenres: (!isAbsenceSave && needsLongformMeta(selWorkTypes)) ? [...selVideoGenres] : [],
       startDate:start, endDate:end,
       actualEndDate: (!isAbsenceSave && selStatus==='완료') ? (actualEnd || end || null) : null,
       memo, resourceLinks: isAbsenceSave ? [] : resourceLinks, sb: isAbsenceSave ? '' : sb, resourceDeadline: (isAbsenceSave || !resourceDeadline) ? null : resourceDeadline,
