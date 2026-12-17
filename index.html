@@ -804,13 +804,22 @@
   .empty-note{color:var(--text-faint); font-size:12.5px; padding:18px 4px; text-align:center;}
   .deadline-danger{color:var(--danger); font-weight:800;}
   .qty-badge{display:inline-block; font-size:10.5px; font-weight:800; color:var(--accent-dark); background:var(--accent-soft); padding:1px 6px; border-radius:8px; vertical-align:middle;}
+  /* 유형이 여럿인 티켓: 유형마다 색을 달리해 '이미지1 숏폼1' 식으로 표기 */
+  .qty-badge.wt-qty{
+    color:#2A2E35; background:color-mix(in srgb, var(--wtc) 62%, #fff);
+    border:1px solid color-mix(in srgb, var(--wtc) 85%, #fff);
+    padding:1px 5px; margin-left:3px; white-space:nowrap;
+  }
   .resource-flag-badge{display:inline-flex; align-items:center; gap:3px; background:var(--accent); color:#fff; font-size:10px; font-weight:800; padding:2px 7px; border-radius:20px; margin-right:6px; white-space:nowrap; vertical-align:middle;}
   tr.tr-resource-alert td{background:var(--accent-soft);}
   .ticket-bar.tb-done{opacity:.5;}
   .ticket-bar.tb-hold{box-shadow:0 0 0 2px var(--border-strong) inset; opacity:.85;}
-  /* 길이가 짧거나 아직 안 고른 롱폼: 테두리로 눈에 띄게 */
-  .ticket-bar.lf-check{box-shadow:0 0 0 2.5px var(--danger) inset, 0 1px 1px rgba(0,0,0,.06);}
-  .ticket-bar.lf-check.tb-done{opacity:.62;}
+  /* 영상 길이를 아직 안 고른(또는 가장 짧은) 롱폼: 테두리로 눈에 띄게.
+     안쪽 .seg-main 이 자기 배경으로 덮어버리므로 테두리는 그 위에 그린다. */
+  .ticket-bar.lf-check{outline:2px solid var(--danger); outline-offset:-1px; border-radius:7px;}
+  .ticket-bar.lf-check .seg-main{box-shadow:0 0 0 2px var(--danger) inset;}
+  .ticket-bar.lf-check.tb-done{opacity:.72;}
+  .ticket-bar.lf-check:hover{outline:2.5px solid var(--accent); outline-offset:1px;}
   @keyframes ticketJumpFlash{
     0%, 100% { box-shadow:0 0 0 0 rgba(232,169,52,0); filter:brightness(1); }
     15% { box-shadow:0 0 0 5px rgba(232,169,52,.95); filter:brightness(1.3); }
@@ -2134,7 +2143,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-19';
+const APP_VERSION = 'v2026.12.17-21';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -3723,7 +3732,20 @@ function buildQuarterFeedbackText(worker, tickets, start, end){
 
   return lines.join('\n');
 }
+/* 업무 유형이 둘 이상이면 'X2' 대신 '이미지1 숏폼1 롱폼1'처럼 유형별로 적는다 */
 function qtyBadge(t){
+  const wts = ticketWorkTypes(t);
+  if(wts.length > 1){
+    return ' ' + wts.map(wt=>
+      `<span class="qty-badge wt-qty" style="--wtc:${WORK_TYPE_COLORS[wt] || '#C7CCD6'}">${wt}${wtQtyOf(t, wt)}</span>`
+    ).join('');
+  }
+  const q = ticketUnitCount(t);
+  return q > 1 ? ` <span class="qty-badge">X${q}</span>` : '';
+}
+/* 유형 이름이 이미 옆에 적히는 자리(모바일 카드)에서는 수량만 덧붙인다 */
+function qtyBadgeOnly(t){
+  if(ticketWorkTypes(t).length) return '';   // wtQtyLabelOf 가 유형과 수량을 함께 보여준다
   const q = ticketUnitCount(t);
   return q > 1 ? ` <span class="qty-badge">X${q}</span>` : '';
 }
@@ -5841,7 +5863,7 @@ function renderMobileTicketCards(list){
         <span class="proj-chip" style="background:${PROJECT_COLORS[t.project]}">${t.project}</span>
         ${statusChipHtml(status)}
       </div>
-      <div class="mobile-ticket-card-title">${wtLabelOf(t)?`${wtIconsOf(t)} ${wtLabelOf(t)} · `:''}${escapeHtml(t.title)}${qtyBadge(t)}</div>
+      <div class="mobile-ticket-card-title">${wtLabelOf(t)?`${wtIconsOf(t)} ${wtQtyLabelOf(t)} · `:''}${escapeHtml(t.title)}${qtyBadgeOnly(t)}</div>
       <div class="mobile-ticket-card-meta">${t.assignees.join(', ')} · ${fmtShort(t.startDate)}~${fmtShort(t.endDate)}</div>
     </div>`;
   }).join('');
@@ -5867,7 +5889,7 @@ function renderMobileInProgressCards(list){
         <span class="proj-chip" style="background:${PROJECT_COLORS[t.project]}">${t.project}</span>
         ${statusChipHtml(status)}
       </div>
-      <div class="mobile-ticket-card-title">${wtLabelOf(t)?`${wtIconsOf(t)} ${wtLabelOf(t)} · `:''}${escapeHtml(t.title)}${qtyBadge(t)}</div>
+      <div class="mobile-ticket-card-title">${wtLabelOf(t)?`${wtIconsOf(t)} ${wtQtyLabelOf(t)} · `:''}${escapeHtml(t.title)}${qtyBadgeOnly(t)}</div>
       <div class="mobile-ticket-card-meta">${t.assignees.join(', ')} · ${dateMeta}</div>
     </div>`;
   }).join('');
@@ -5887,7 +5909,7 @@ function renderMobileUpcomingCards(list){
         ${needsResourceCheck?'<span class="resource-flag-badge">❗</span>':''}
       </div>
       <div class="mobile-upcoming-workers">${t.assignees.map(a=>workerDot(a)+escapeHtml(a)).join(' ')}</div>
-      <div class="mobile-ticket-card-meta">${wtLabelOf(t)?`${wtIconsOf(t)} ${wtLabelOf(t)} · `:''}<span class="proj-chip" style="background:${PROJECT_COLORS[t.project]}">${t.project}</span> ${escapeHtml(t.title)}${qtyBadge(t)}</div>
+      <div class="mobile-ticket-card-meta">${wtLabelOf(t)?`${wtIconsOf(t)} ${wtQtyLabelOf(t)} · `:''}<span class="proj-chip" style="background:${PROJECT_COLORS[t.project]}">${t.project}</span> ${escapeHtml(t.title)}${qtyBadgeOnly(t)}</div>
     </div>`;
   }).join('');
 }
