@@ -409,7 +409,7 @@
   .ww-chip em{font-style:normal; font-size:10.5px; font-weight:900; color:var(--text-faint);}
   .ww-chip.selected{background:var(--text); border-color:var(--text); color:#fff;}
   .ww-chip.selected em{color:rgba(255,255,255,.75);}
-  .ww-chip.s-doing.selected{background:#2A6FC4; border-color:#2A6FC4;}
+  .ww-chip.s-hold.selected{background:#B8790F; border-color:#B8790F;}
   .ww-chip.s-plan.selected{background:#1B7A4D; border-color:#1B7A4D;}
   .ww-chip.s-done.selected{background:#8A9099; border-color:#8A9099;}
   .ww-workers{margin-top:-6px; padding-top:9px; border-top:1px dashed var(--border-strong);}
@@ -427,8 +427,8 @@
   }
   .ww-group-head em{font-style:normal; font-size:10.5px; font-weight:700; color:var(--text-faint);}
   .ww-table{table-layout:fixed; width:100%;}
-  .ww-table .ww-c-proj{width:110px;}
   .ww-table .ww-c-title{width:auto;}
+  .ww-proj{font-weight:900; margin-right:6px;}
   .ww-table .ww-c-st{width:94px;}
   .ww-who{
     display:inline-flex; align-items:center; gap:6px; margin-right:7px; padding:3px 10px 3px 5px;
@@ -452,8 +452,8 @@
     display:inline-block; padding:3px 10px; border-radius:11px;
     font-size:10.5px; font-weight:800; white-space:nowrap;
   }
-  .ww-status.doing{background:#E6EFFB; color:#1F5FAE; border:1px solid #9CC0E8;}   /* 작업중 · 파랑 */
-  .ww-status.plan{background:#E3F5EC; color:#1B7A4D; border:1px solid #8FD0AE;}    /* 예정 · 초록 */
+  .ww-status.hold{background:#FDF3E0; color:#8A5B00; border:1px solid #EBCE8E;}   /* 보류 · 노랑 */
+  .ww-status.plan{background:#E3F5EC; color:#1B7A4D; border:1px solid #8FD0AE;}   /* 예정 · 초록 */
   .ww-status.done{background:#EFF1F4; color:var(--text-faint); border:1px solid var(--border);} /* 완료 · 회색 유지 */
   .mm-summary{
     display:flex; flex-wrap:wrap; gap:8px; margin-bottom:11px;
@@ -1975,7 +1975,9 @@ const DOW_LABEL = ['일','월','화','수','목','금','토'];
 const WORK_TYPES = ['라이브','오프라인 촬영','기획','이미지','롱폼','숏폼','언리얼','회의','etc'];
 /* 롱폼 영상은 히스토리를 쌓기 위해 길이를 반드시 고르게 한다 (종류는 선택) */
 const LONGFORM_LENGTHS = ['2분 미만','2분~5분','5분 이상'];
-const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','티저','현장스케치','디렉터 코멘터리'];
+const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','티저','현장스케치','개발자노트'];
+/* 예전 이름 → 현재 이름 (이미 저장된 티켓도 그대로 읽히도록) */
+const LONGFORM_GENRE_ALIASES = {'디렉터 코멘터리':'개발자노트'};
 function needsLongformMeta(types){ return (types || []).includes('롱폼'); }
 /* 대시보드 유형별 표에서 롱폼은 영상 길이별 열로 나눠 센다 */
 const LF_COL = '롱폼·';
@@ -1997,7 +1999,15 @@ function matrixTypeCols(tickets){
   });
   return out;
 }
-function ticketVideoGenres(t){ return (t && Array.isArray(t.videoGenres)) ? t.videoGenres.filter(Boolean) : []; }
+function ticketVideoGenres(t){
+  if(!t || !Array.isArray(t.videoGenres)) return [];
+  const out = [];
+  t.videoGenres.filter(Boolean).forEach(g=>{
+    const v = LONGFORM_GENRE_ALIASES[g] || g;
+    if(!out.includes(v)) out.push(v);
+  });
+  return out;
+}
 /* 업무 유형은 여러 개를 함께 고를 수 있다 (예: 롱폼 + 숏폼 + 이미지가 한 건으로 들어오는 경우).
    - 실제 값은 workTypes 배열에 담고, 예전 데이터 호환을 위해 workType 에는 첫 번째 유형을 그대로 둔다.
    - 통계에서는 유형 하나당 1건으로 세므로, 유형 2개짜리 티켓은 2건으로 집계된다. */
@@ -2104,7 +2114,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-9';
+const APP_VERSION = 'v2026.12.17-13';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -2538,7 +2548,7 @@ function typeBarHtml(types){
    ===================================================================== */
 let mmExportWorker = null;
 /* 이번주 작업 현황 카드 */
-let weekWorkStatus = '전체';          // 전체 | 완료 | 작업중 | 예정
+let weekWorkStatus = '전체';          // 전체 | 예정 | 완료 | 보류
 let weekWorkWorker = '전체';          // 전체 | 작업자 이름
 let weekWorkSortKey = 'worker';       // project | worker | status
 let weekWorkSortDesc = true;          // 기본: 작업자 내림차순
@@ -3705,19 +3715,26 @@ function fmtDays(n){
 }
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now()+'-'+Math.random().toString(16).slice(2)); }
 
-const STATUS_LIST = ['예정','작업중','완료','보류'];
-const STATUS_COLORS = { '예정':'#6B7280', '작업중':'#0F6E63', '완료':'#9AA1AC', '보류':'#B8790F' };
-const STATUS_CHIP_CLASS = { '예정':'status-upcoming', '작업중':'status-progress', '완료':'status-done', '보류':'status-hold' };
+const STATUS_LIST = ['예정','완료','보류'];
+const STATUS_COLORS = { '예정':'#0F6E63', '완료':'#9AA1AC', '보류':'#B8790F' };
+const STATUS_CHIP_CLASS = { '예정':'status-progress', '완료':'status-done', '보류':'status-hold' };
+/* '작업중'은 더 이상 쓰지 않는다. 예전 데이터는 '예정'으로 읽는다 */
+const STATUS_ALIASES = { '작업중':'예정' };
+function normalizeStatus(v){ return STATUS_ALIASES[v] || v; }
 
 function ticketStatus(t){
-  if(t.status) return t.status;
+  if(t.status) return normalizeStatus(t.status);
   // 하위 호환: 상태값이 없는 과거 티켓은 날짜 기준으로 추정
   const today = todayISO();
-  if(today < t.startDate) return '예정';
   if(today > t.endDate) return '완료';
-  return '작업중';
+  return '예정';
 }
-/* 시작일이 지난 '예정' 티켓은 '작업중', 마감일이 지난 부재는 '완료'로 자동 전환한다.
+/* 티켓 기간이 오늘을 지나고 있는지 (예전 '작업중' 자리를 대신하는 날짜 기준 판단) */
+function isRunningNow(t){
+  const today = todayISO();
+  return ticketStatus(t) === '예정' && t.startDate <= today && today <= t.endDate;
+}
+/* 마감일이 지난 부재는 '완료'로 자동 전환한다.
    ★ 이것은 날짜만 보면 누구나 똑같이 계산할 수 있는 '표시용' 전환이므로
       - 티켓의 수정 시각(updatedAt)을 건드리지 않고
       - 서버에도 쓰지 않는다 (SYNCED 해시만 맞춰 '변경 없음'으로 취급)
@@ -3737,7 +3754,7 @@ function autoAdvanceStatuses(){
   const touched = [];
   TICKETS.forEach(t=>{
     let changed = false;
-    if(t.status === '예정' && t.startDate <= today){ t.status = '작업중'; changed = true; }
+    if(t.status && STATUS_ALIASES[t.status]){ t.status = STATUS_ALIASES[t.status]; changed = true; }
     if(t.project === '부재' && t.status !== '완료' && t.endDate < today){ t.status = '완료'; changed = true; }
     if(changed) touched.push(t);
   });
@@ -3920,9 +3937,7 @@ function buildSeedTickets(){
   const WK = ['이유정','심승선','임기백','이수민'];
 
   function deriveStatus(os, oe){
-    if(oe < 0) return '완료';
-    if(os <= 0 && 0 <= oe) return '작업중';
-    return '예정';
+    return oe < 0 ? '완료' : '예정';
   }
 
   // [프로젝트 태그] -> 프로젝트 코드 (TFD / OW / CSO / SAZ / SA / NW ...)
@@ -5371,7 +5386,7 @@ function renderMobileTicketChip(t){
   const isAbsence = t.project === '부재';
   const status = ticketStatus(t);
   const color = isAbsence ? NO_TYPE_COLOR : (ticketWorkTypes(t).length ? (WORK_TYPE_COLORS[ticketWorkTypes(t)[0]] || '#666') : NO_TYPE_COLOR);
-  const needsResourceCheck = !isAbsence && t.resourceCheckNeeded && (status==='작업중' || status==='예정');
+  const needsResourceCheck = !isAbsence && t.resourceCheckNeeded && (status==='예정');
   return `<div class="mobile-ticket-chip ${isAbsence?'absence-bar':''} ${status==='완료'?'mobile-chip-done':''}" data-id="${t.id}" style="background:${color};" title="${escapeHtml(t.title)}">${needsResourceCheck?'❗ ':''}${wtPrefixOf(t)}[${escapeHtml(t.project)}] ${escapeHtml(t.title)}</div>`;
 }
 
@@ -5791,7 +5806,7 @@ function renderMobileTicketCards(list){
   if(!list.length) return `<div class="empty-note">해당하는 티켓이 없습니다.</div>`;
   return list.map(t=>{
     const status = ticketStatus(t);
-    const needsResourceCheck = !!t.resourceCheckNeeded && (status==='작업중' || status==='예정');
+    const needsResourceCheck = !!t.resourceCheckNeeded && (status==='예정');
     return `<div class="mobile-ticket-card ${needsResourceCheck?'tr-resource-alert-card':''}" data-id="${t.id}">
       <div class="mobile-ticket-card-top">
         ${needsResourceCheck?'<span class="resource-flag-badge">❗ 리소스 확인</span>':''}
@@ -5812,7 +5827,7 @@ function renderMobileInProgressCards(list){
   if(!list.length) return `${header}<div class="empty-note">현재 진행 중인 티켓이 없습니다.</div>`;
   const cards = list.map(t=>{
     const status = ticketStatus(t);
-    const needsResourceCheck = !!t.resourceCheckNeeded && (status==='작업중' || status==='예정');
+    const needsResourceCheck = !!t.resourceCheckNeeded && (status==='예정');
     const dueToday = t.endDate === today;
     const cls = [needsResourceCheck?'tr-resource-alert-card':'', dueToday?'tr-due-today-card':''].filter(Boolean).join(' ');
     const isAbsence = t.project === '부재';
@@ -5964,7 +5979,7 @@ function renderMobileAbsenceView(){
   `;
 }
 
-const MOBILE_VIEW_TITLES = { week:'주간 일정', day:'일별 일정', month:'월별 일정', inprogress:'진행중인 티켓', upcoming:'진행 예정인 티켓', search:'티켓 검색', absence:'부재 관리' };
+const MOBILE_VIEW_TITLES = { week:'주간 일정', day:'일별 일정', month:'월별 일정', inprogress:'기간 중인 티켓', upcoming:'진행 예정인 티켓', search:'티켓 검색', absence:'부재 관리' };
 
 function renderMobileTopbarLeft(){
   if(mobileView === 'week'){
@@ -6006,7 +6021,7 @@ function renderMobileMainArea(){
   }
   let body = '';
   if(mobileView === 'inprogress'){
-    const list = TICKETS.filter(t=> ticketStatus(t)==='작업중').sort((a,b)=> a.endDate<b.endDate?-1:1);
+    const list = TICKETS.filter(t=> isRunningNow(t)).sort((a,b)=> a.endDate<b.endDate?-1:1);
     body = renderMobileInProgressCards(list);
   } else if(mobileView === 'upcoming'){
     const list = TICKETS.filter(t=> ticketStatus(t)==='예정').sort((a,b)=> a.startDate<b.startDate?-1:1);
@@ -6602,8 +6617,6 @@ function deadlineRemainHtml(endDate){
 /* ============================= 보드 하단 요약 (진행중 티켓 + 진행 예정 티켓) ============================= */
 function renderBoardSummary(){
   const today = todayISO();
-  const inProgress = TICKETS.filter(t=> ticketStatus(t)==='작업중')
-    .sort((a,b)=> a.endDate<b.endDate?-1:1);
   const upcoming = TICKETS.filter(t=> ticketStatus(t)==='예정')
     .sort((a,b)=> a.startDate<b.startDate?-1:1);
 
@@ -6618,14 +6631,16 @@ function renderBoardSummary(){
     {key:'기획',   icon:'📝', types:['기획']},
     {key:'기타',   icon:'📦', types:['언리얼','회의','etc']}
   ];
-  const WEEK_STATUS_ORDER = {'작업중':0, '예정':1, '완료':2};
+  const WEEK_STATUS_ORDER = {'예정':0, '보류':1, '완료':2};
 
   const wwMon = toISO(mondayOf(parseISO(todayISO())));
   const wwSun = toISO(addDays(parseISO(wwMon), 6));
+  const wwVisible = visibleWorkers();      // 달력에서 숨긴 작업자는 여기서도 빼준다
   const weekPool = TICKETS.filter(t=>
     t.project !== '부재' &&
     t.endDate >= wwMon && t.startDate <= wwSun &&
-    ['완료','작업중','예정'].includes(ticketStatus(t))
+    ['예정','완료','보류'].includes(ticketStatus(t)) &&
+    (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
   const wwCount = st => {
     const base = weekWorkWorker === '전체'
@@ -6633,6 +6648,7 @@ function renderBoardSummary(){
       : weekPool.filter(t=> (t.assignees || []).includes(weekWorkWorker));
     return st === '전체' ? base.length : base.filter(t=> ticketStatus(t) === st).length;
   };
+  if(weekWorkWorker !== '전체' && !wwVisible.includes(weekWorkWorker)) weekWorkWorker = '전체';
   const wwByWorker = weekWorkWorker === '전체'
     ? weekPool
     : weekPool.filter(t=> (t.assignees || []).includes(weekWorkWorker));
@@ -6657,7 +6673,7 @@ function renderBoardSummary(){
   };
   const wwArrow = key => weekWorkSortKey === key ? (weekWorkSortDesc ? ' ▼' : ' ▲') : '';
   const wwStatusChip = st=>{
-    const cls = st === '완료' ? 'done' : (st === '작업중' ? 'doing' : 'plan');
+    const cls = st === '완료' ? 'done' : (st === '보류' ? 'hold' : 'plan');
     return `<span class="ww-status ${cls}">${st}</span>`;
   };
 
@@ -6671,7 +6687,7 @@ function renderBoardSummary(){
         who: isReserveTicket(t) ? '미배정' : (t.assignees || []).join(', '),
         whoHtml: isReserveTicket(t)
           ? '<span class="ww-who reserve">미배정</span>'
-          : (t.assignees || []).map(a=>
+          : (t.assignees || []).filter(a=> wwVisible.includes(a)).map(a=>
               `<span class="ww-who" style="--wc:${WORKER_COLORS[a] || '#C7CCD6'}"><i></i>${escapeHtml(a)}</span>`).join(''),
         reserve: isReserveTicket(t),
         st: ticketStatus(t),
@@ -6683,20 +6699,18 @@ function renderBoardSummary(){
         <div class="ww-group-head"><span>${g.icon}</span>${g.key}<em>${rows.length}건</em></div>
         <table class="simple ww-table">
           <colgroup>
-            <col class="ww-c-proj"><col class="ww-c-title"><col class="ww-c-st">
+            <col class="ww-c-title"><col class="ww-c-st">
           </colgroup>
           <thead>
             <tr>
-              <th class="ww-sort ${weekWorkSortKey==='project'?'on':''}" data-sort="project">프로젝트${wwArrow('project')}</th>
-              <th>담당자 · 제목</th>
+              <th class="ww-sort ${weekWorkSortKey==='project'?'on':''}" data-sort="project">담당자 · 프로젝트 · 제목${wwArrow('project')}</th>
               <th class="ww-sort ww-mid ${weekWorkSortKey==='status'?'on':''}" data-sort="status">진행상황${wwArrow('status')}</th>
             </tr>
           </thead>
           <tbody>
             ${rows.map(r=>`
               <tr class="ticket-row" data-id="${r.id}" style="cursor:pointer;">
-                <td><span class="proj-chip" style="background:${PROJECT_COLORS[r.project] || '#999'}">${escapeHtml(r.project)}</span></td>
-                <td>${r.whoHtml}${escapeHtml(r.title)}${qtyBadge(r.t)}</td>
+                <td>${r.whoHtml}<b class="ww-proj" style="color:${PROJECT_COLORS[r.project] || '#555'}">${escapeHtml(r.project)}</b>${escapeHtml(r.title)}${qtyBadge(r.t)}</td>
                 <td class="ww-mid">${wwStatusChip(r.st)}</td>
               </tr>`).join('')}
           </tbody>
@@ -6707,15 +6721,15 @@ function renderBoardSummary(){
   const progressCard = `
     <div class="card" id="weekWorkCard">
       <p class="card-title">이번주 작업 현황 <span class="ww-range">${fmtShort(wwMon)} ~ ${fmtShort(wwSun)}</span></p>
-      <p class="card-sub">이번 주에 걸쳐 있는 모든 티켓 · 업무 유형별로 묶어 표시합니다</p>
+      <p class="card-sub">이번 주에 걸쳐 있는 모든 티켓 · 업무 유형별로 묶어 표시합니다 · 달력에서 숨긴 작업자는 제외됩니다</p>
       <div class="ww-filters" id="wwFilters">
-        ${['전체','작업중','예정','완료'].map(st=>`
-          <div class="ww-chip ${weekWorkStatus===st?'selected':''} ${st!=='전체'?'s-'+({'완료':'done','작업중':'doing','예정':'plan'}[st]):''}" data-status="${st}">
+        ${['전체','예정','완료','보류'].map(st=>`
+          <div class="ww-chip ${weekWorkStatus===st?'selected':''} ${st!=='전체'?'s-'+({'완료':'done','보류':'hold','예정':'plan'}[st]):''}" data-status="${st}">
             ${st}<em>${wwCount(st)}</em>
           </div>`).join('')}
       </div>
       <div class="ww-filters ww-workers" id="wwWorkers">
-        ${['전체', ...WORKERS].map(wk=>`
+        ${['전체', ...wwVisible].map(wk=>`
           <div class="ww-chip ww-wchip ${weekWorkWorker===wk?'selected':''}" data-worker="${escapeHtml(wk)}"
                style="--wc:${wk==='전체' ? '#9AA1AC' : (WORKER_COLORS[wk] || '#C7CCD6')}">
             ${wk==='전체' ? '' : '<i></i>'}${escapeHtml(wk)}<em>${wwWorkerCount(wk)}</em>
