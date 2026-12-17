@@ -409,7 +409,22 @@
   .lock-card{text-align:center; padding:40px 24px;}
   .lock-card-icon{font-size:34px; margin-bottom:10px;}
   .lock-card .card-title{margin-bottom:4px;}
-  .ww-summary{display:flex; flex-wrap:wrap; gap:9px; margin:12px 0 15px;}
+  /* 범위를 고르는 영역을 한 상자로 묶어 아래 목록과 눈으로 구분한다 */
+  .range-box{
+    background:color-mix(in srgb, var(--border) 22%, #fff);
+    border:1.5px solid var(--border-strong); border-radius:13px;
+    padding:12px 14px 13px; margin:4px 0 14px;
+  }
+  .range-box-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
+  .range-box-empty{margin-top:11px; font-size:12px; font-weight:800; color:var(--text-faint);}
+  .range-today{
+    margin-left:4px; padding:3px 11px; border-radius:15px; cursor:pointer;
+    border:1.5px solid var(--border-strong); background:#fff;
+    font-size:11.5px; font-weight:900; color:var(--text); font-family:inherit;
+  }
+  .range-today:hover:not(:disabled){background:var(--text); border-color:var(--text); color:#fff;}
+  .range-today:disabled{opacity:.35; cursor:default;}
+  .ww-summary{display:flex; flex-wrap:wrap; gap:9px; margin:11px 0 0;}
   .ww-sum{
     display:flex; align-items:center; gap:8px; padding:9px 16px 9px 13px; border-radius:13px;
     background:color-mix(in srgb, var(--wtc) 20%, #fff);
@@ -2214,7 +2229,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-43';
+const APP_VERSION = 'v2026.12.17-44';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -2648,9 +2663,27 @@ function typeBarHtml(types){
    ===================================================================== */
 let mmExportWorker = null;
 /* 이번주 작업 현황 카드 */
-let weekWorkOffset = 0;   // 이번주 작업 현황: -1 지난주 · 0 이번주 · 1 다음주
-let upMonthOffset = 0;    // 이번달 작업 현황: -1 지난달 · 0 이번달 · 1 다음달
-const RANGE_WORD = {'-1':'지난', '0':'이번', '1':'다음'};
+/* 합계를 돌려볼 수 있는 가장 이른 시점 (그 전에는 데이터가 없다).
+   새로고침하면 둘 다 0(이번주·이번달)으로 돌아간다. */
+const DATA_START_ISO = '2026-07-01';
+let weekWorkOffset = 0;   // 이번주 작업 현황 합계의 주 이동 (0 = 이번주)
+let upMonthOffset = 0;    // 이번달 작업 현황 합계의 달 이동 (0 = 이번달)
+function monthOffsetMin(){
+  const now = new Date(), st = parseISO(DATA_START_ISO);
+  return (st.getFullYear() - now.getFullYear()) * 12 + (st.getMonth() - now.getMonth());
+}
+function weekOffsetMin(){
+  const thisMon = mondayOf(new Date()), startMon = mondayOf(parseISO(DATA_START_ISO));
+  return Math.round((startMon - thisMon) / 604800000);
+}
+const RANGE_MAX = 1;
+/* 카드 제목에 쓸 말 (멀리 가면 날짜 칸이 어느 때인지 알려준다) */
+function weekRangeWord(off){
+  return off === 0 ? '이번주' : off === -1 ? '지난주' : off === 1 ? '다음주' : '주간';
+}
+function monthRangeWord(off){
+  return off === 0 ? '이번달' : off === -1 ? '지난달' : off === 1 ? '다음달' : '월간';
+}
 let weekWorkStatus = '전체';          // 전체 | 예정 | 완료 | 보류
 let weekWorkWorker = '전체';          // 전체 | 작업자 이름
 let weekWorkSortKey = 'status';       // project | title | status
@@ -3698,12 +3731,16 @@ function wireWeekWorkCard(){
   /* 주·달 이동 화살표 (앞뒤로 한 칸씩만) */
   const wwPrev = document.getElementById('wwPrev');
   const wwNext = document.getElementById('wwNext');
-  if(wwPrev) wwPrev.onclick = ()=>{ if(weekWorkOffset > -1){ weekWorkOffset--; renderApp(); } };
-  if(wwNext) wwNext.onclick = ()=>{ if(weekWorkOffset < 1){ weekWorkOffset++; renderApp(); } };
+  if(wwPrev) wwPrev.onclick = ()=>{ if(weekWorkOffset > weekOffsetMin()){ weekWorkOffset--; renderApp(); } };
+  if(wwNext) wwNext.onclick = ()=>{ if(weekWorkOffset < RANGE_MAX){ weekWorkOffset++; renderApp(); } };
+  const wwToday = document.getElementById('wwToday');
+  if(wwToday) wwToday.onclick = ()=>{ weekWorkOffset = 0; renderApp(); };
   const upPrev = document.getElementById('upPrev');
   const upNext = document.getElementById('upNext');
-  if(upPrev) upPrev.onclick = ()=>{ if(upMonthOffset > -1){ upMonthOffset--; renderApp(); } };
-  if(upNext) upNext.onclick = ()=>{ if(upMonthOffset < 1){ upMonthOffset++; renderApp(); } };
+  if(upPrev) upPrev.onclick = ()=>{ if(upMonthOffset > monthOffsetMin()){ upMonthOffset--; renderApp(); } };
+  if(upNext) upNext.onclick = ()=>{ if(upMonthOffset < RANGE_MAX){ upMonthOffset++; renderApp(); } };
+  const upToday = document.getElementById('upToday');
+  if(upToday) upToday.onclick = ()=>{ upMonthOffset = 0; renderApp(); };
 
   const card = document.getElementById('weekWorkCard');
   if(!card) return;
@@ -7033,7 +7070,7 @@ function renderBoardSummary(){
   ];
   const WEEK_STATUS_ORDER = {'예정':0, '보류':1, '완료':2};
 
-  const wwMon = toISO(addDays(mondayOf(parseISO(todayISO())), weekWorkOffset * 7));
+  const wwMon = toISO(mondayOf(parseISO(todayISO())));
   const wwSun = toISO(addDays(parseISO(wwMon), 6));
   const wwVisible = visibleWorkers();      // 달력에서 숨긴 작업자는 여기서도 빼준다
   const weekPool = TICKETS.filter(t=>
@@ -7105,7 +7142,17 @@ function renderBoardSummary(){
           </div>`).join('')}
       </div>`;
   };
-  const wwSummaryHtml = summaryBandHtml(wwFiltered);
+  /* 합계 띠만 주를 옮겨 다닌다 (아래 목록은 늘 이번 주)
+     숨긴 작업자는 합계에서도 빠진다 */
+  const bandMon = toISO(addDays(parseISO(wwMon), weekWorkOffset * 7));
+  const bandSun = toISO(addDays(parseISO(bandMon), 6));
+  const weekBandPool = TICKETS.filter(t=>
+    t.project !== '부재' &&
+    t.endDate >= bandMon && t.startDate <= bandSun &&
+    ['예정','완료','보류'].includes(ticketStatus(t)) &&
+    (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
+  );
+  const wwSummaryHtml = summaryBandHtml(weekBandPool);
   /* 담당자를 이번주 작업 현황과 같은 색 배지로 (두 카드가 같은 모양이 되도록) */
   const whoBadgeHtml = t=>{
     if(isReserveTicket(t)) return '<span class="ww-who reserve">미배정</span>';
@@ -7159,16 +7206,19 @@ function renderBoardSummary(){
 
   const progressCard = `
     <div class="card" id="weekWorkCard">
-      <div style="display:flex; align-items:center; gap:10px; margin-bottom:2px; flex-wrap:wrap;">
-        <p class="card-title" style="margin-bottom:0;">${RANGE_WORD[weekWorkOffset]}주 작업 현황</p>
-        <div class="range-nav" style="gap:4px;">
-          <button class="range-btn" id="wwPrev" ${weekWorkOffset <= -1 ? 'disabled' : ''}>‹</button>
-          <div class="range-label" style="min-width:auto; width:auto; font-size:12.5px; white-space:nowrap;">${fmtShort(wwMon)} ~ ${fmtShort(wwSun)}</div>
-          <button class="range-btn" id="wwNext" ${weekWorkOffset >= 1 ? 'disabled' : ''}>›</button>
+      <div class="range-box">
+        <div class="range-box-head">
+          <p class="card-title" style="margin-bottom:0;">${weekRangeWord(weekWorkOffset)} 작업 현황</p>
+          <div class="range-nav" style="gap:4px;">
+            <button class="range-btn" id="wwPrev" ${weekWorkOffset <= weekOffsetMin() ? 'disabled' : ''}>‹</button>
+            <div class="range-label" style="min-width:auto; width:auto; font-size:12.5px; white-space:nowrap;">${fmtShort(bandMon)} ~ ${fmtShort(bandSun)}</div>
+            <button class="range-btn" id="wwNext" ${weekWorkOffset >= RANGE_MAX ? 'disabled' : ''}>›</button>
+            <button class="range-today" id="wwToday" ${weekWorkOffset === 0 ? 'disabled' : ''}>오늘</button>
+          </div>
         </div>
+        ${wwSummaryHtml || '<div class="range-box-empty">그 주에 등록된 작업이 없습니다.</div>'}
       </div>
-      <p class="card-sub">그 주에 걸쳐 있는 모든 티켓 · 업무 유형별로 묶어 표시합니다 · 달력에서 숨긴 작업자는 제외됩니다</p>
-      ${wwSummaryHtml}
+      <p class="card-sub">위 합계는 화살표로 고른 주 · 아래 목록은 이번 주(${fmtShort(wwMon)} ~ ${fmtShort(wwSun)}) 기준입니다 · 달력에서 숨긴 작업자는 양쪽 다 제외됩니다</p>
       <div class="ww-filters" id="wwFilters">
         ${['전체','예정','완료','보류'].map(st=>`
           <div class="ww-chip ${weekWorkStatus===st?'selected':''} ${st!=='전체'?'s-'+({'완료':'done','보류':'hold','예정':'plan'}[st]):''}" data-status="${st}">
@@ -7185,7 +7235,7 @@ function renderBoardSummary(){
       ${wwGroupHtml || `<div class="empty-note">${(()=>{
         const who = weekWorkWorker === '전체' ? '' : `${weekWorkWorker} 님의 `;
         const st = weekWorkStatus === '전체' ? '' : `'${weekWorkStatus}' 상태인 `;
-        return `${RANGE_WORD[weekWorkOffset]}주에 ${who}${st}작업이 없습니다.`;
+        return `이번 주에 ${who}${st}작업이 없습니다.`;
       })()}</div>`}
     </div>`;
 
@@ -7196,20 +7246,23 @@ function renderBoardSummary(){
     t.endDate >= upMonthS && t.startDate <= upMonthE &&
     (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
-  const upMonthLabel = `${parseISO(upMonthS).getMonth()+1}월`;
+  const upMonthLabel = `${parseISO(upMonthS).getFullYear()}년 ${parseISO(upMonthS).getMonth()+1}월`;
 
   const upcomingCard = `
     <div class="card">
-      <div style="display:flex; align-items:center; gap:10px; margin-bottom:2px; flex-wrap:wrap;">
-        <p class="card-title" style="margin-bottom:0;">${RANGE_WORD[upMonthOffset]}달 작업 현황</p>
-        <div class="range-nav" style="gap:4px;">
-          <button class="range-btn" id="upPrev" ${upMonthOffset <= -1 ? 'disabled' : ''}>‹</button>
-          <div class="range-label" style="min-width:auto; width:auto; font-size:12.5px; white-space:nowrap;">${upMonthLabel}</div>
-          <button class="range-btn" id="upNext" ${upMonthOffset >= 1 ? 'disabled' : ''}>›</button>
+      <div class="range-box">
+        <div class="range-box-head">
+          <p class="card-title" style="margin-bottom:0;">${monthRangeWord(upMonthOffset)} 작업 현황</p>
+          <div class="range-nav" style="gap:4px;">
+            <button class="range-btn" id="upPrev" ${upMonthOffset <= monthOffsetMin() ? 'disabled' : ''}>‹</button>
+            <div class="range-label" style="min-width:auto; width:auto; font-size:12.5px; white-space:nowrap;">${upMonthLabel}</div>
+            <button class="range-btn" id="upNext" ${upMonthOffset >= RANGE_MAX ? 'disabled' : ''}>›</button>
+            <button class="range-today" id="upToday" ${upMonthOffset === 0 ? 'disabled' : ''}>오늘</button>
+          </div>
         </div>
+        ${summaryBandHtml(upMonthPool) || '<div class="range-box-empty">그 달에 등록된 작업이 없습니다.</div>'}
       </div>
       <p class="card-sub">위 합계는 ${upMonthLabel}에 걸쳐 있는 작업 전부(완료분 포함) · 아래 표는 달과 상관없이 아직 완료하지 않은 '예정' 티켓을 마감일이 급한 순으로 보여줍니다</p>
-      ${summaryBandHtml(upMonthPool)}
       ${upcoming.length ? `
       <table class="simple">
         <thead><tr><th class="dday-cell">마감까지</th><th class="res-flag-cell">리소스 필요</th><th>담당자 · 프로젝트 · 제목</th><th>리소스</th><th>레퍼런스</th></tr></thead>
