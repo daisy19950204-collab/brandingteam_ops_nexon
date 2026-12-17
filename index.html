@@ -409,7 +409,24 @@
   .lock-card{text-align:center; padding:40px 24px;}
   .lock-card-icon{font-size:34px; margin-bottom:10px;}
   .lock-card .card-title{margin-bottom:4px;}
-  .ww-range{font-size:11.5px; font-weight:700; color:var(--text-faint); margin-left:7px;}
+  .ww-summary{display:flex; flex-wrap:wrap; gap:9px; margin:12px 0 15px;}
+  .ww-sum{
+    display:flex; align-items:center; gap:8px; padding:9px 16px 9px 13px; border-radius:13px;
+    background:color-mix(in srgb, var(--wtc) 20%, #fff);
+    border:1.5px solid color-mix(in srgb, var(--wtc) 62%, #fff);
+  }
+  .ww-sum i{font-size:17px; font-style:normal; line-height:1;}
+  .ww-sum b{font-size:13.5px; font-weight:900; color:var(--text); white-space:nowrap;}
+  .ww-sum em{
+    font-size:23px; font-weight:900; font-style:normal; line-height:1;
+    color:color-mix(in srgb, var(--wtc) 72%, #1A1D24); margin-left:3px;
+  }
+  .ww-sum em span{font-size:11.5px; font-weight:800; color:var(--text-dim); margin-left:2px;}
+  @media (max-width: 760px){
+    .ww-summary{gap:7px;}
+    .ww-sum{padding:7px 12px 7px 10px; gap:6px;}
+    .ww-sum em{font-size:19px;}
+  }
   .ww-filters{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;}
   .ww-chip{
     display:inline-flex; align-items:center; gap:6px; padding:6px 13px; border-radius:16px;
@@ -2186,7 +2203,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-30';
+const APP_VERSION = 'v2026.12.17-32';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -3807,15 +3824,15 @@ function buildQuarterFeedbackText(worker, tickets, start, end){
 
   return lines.join('\n');
 }
-/* 수량이 2 이상인 유형만 적는다. 1건짜리는 아무 표시도 하지 않는다.
-   유형이 여럿인 티켓은 어느 유형이 여러 건인지 함께 적는다 (롱폼X5). */
+/* 바 안에서 자리를 덜 먹도록 긴 유형 이름은 줄여 적는다 */
+const WORK_TYPE_SHORT = {'오프라인 촬영':'촬영'};
+/* 일정 보드처럼 유형을 나눠 보여줄 수 없는 자리에서는 유형별 개수를 모두 적는다.
+   (이미지1 숏폼1 롱폼5) 유형이 하나뿐이면 수량이 2 이상일 때만 'X5'로 적는다. */
 function qtyBadge(t){
   const wts = ticketWorkTypes(t);
   if(wts.length > 1){
-    const many = wts.filter(wt=> wtQtyOf(t, wt) > 1);
-    if(!many.length) return '';
-    return ' ' + many.map(wt=>
-      `<span class="qty-badge wt-qty" style="--wtc:${WORK_TYPE_COLORS[wt] || '#C7CCD6'}">${wt}X${wtQtyOf(t, wt)}</span>`
+    return ' ' + wts.map(wt=>
+      `<span class="qty-badge wt-qty" style="--wtc:${WORK_TYPE_COLORS[wt] || '#C7CCD6'}">${WORK_TYPE_SHORT[wt] || wt}${wtQtyOf(t, wt)}</span>`
     ).join('');
   }
   const q = ticketUnitCount(t);
@@ -7035,6 +7052,20 @@ function renderBoardSummary(){
     return `<span class="ww-status ${cls}">${st}</span>`;
   };
 
+  /* 카드 맨 위에 '롱폼 6 · 숏폼 4 · 이미지 9' 처럼 한눈에 보이는 합계를 올린다.
+     아래 표와 같은 필터(진행상황·작업자)를 따른다. */
+  const wwSummary = WEEK_WORK_GROUPS.map(g=>({
+    g,
+    n: wwGroupSum(wwFiltered.filter(t=> ticketWorkTypes(t).some(x=> g.types.includes(x))), g.types)
+  })).filter(x=> x.n > 0);
+  const wwSummaryHtml = wwSummary.length ? `
+    <div class="ww-summary">
+      ${wwSummary.map(x=>`
+        <div class="ww-sum" style="--wtc:${WORK_TYPE_COLORS[x.g.types[0]] || '#C7CCD6'}">
+          <i>${x.g.icon}</i><b>${x.g.key}</b><em>${x.n}<span>건</span></em>
+        </div>`).join('')}
+    </div>` : '';
+
   const wwGroupHtml = WEEK_WORK_GROUPS.map(g=>{
     const rows = wwSortRows(wwFiltered
       .filter(t=> ticketWorkTypes(t).some(x=> g.types.includes(x)))
@@ -7078,8 +7109,9 @@ function renderBoardSummary(){
 
   const progressCard = `
     <div class="card" id="weekWorkCard">
-      <p class="card-title">이번주 작업 현황 <span class="ww-range">${fmtShort(wwMon)} ~ ${fmtShort(wwSun)}</span></p>
+      <p class="card-title">이번주 작업 현황</p>
       <p class="card-sub">이번 주에 걸쳐 있는 모든 티켓 · 업무 유형별로 묶어 표시합니다 · 달력에서 숨긴 작업자는 제외됩니다</p>
+      ${wwSummaryHtml}
       <div class="ww-filters" id="wwFilters">
         ${['전체','예정','완료','보류'].map(st=>`
           <div class="ww-chip ${weekWorkStatus===st?'selected':''} ${st!=='전체'?'s-'+({'완료':'done','보류':'hold','예정':'plan'}[st]):''}" data-status="${st}">
