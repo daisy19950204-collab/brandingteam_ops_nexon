@@ -398,6 +398,17 @@
     font-size:10.5px; white-space:nowrap;
   }
   .compact-matrix td.lf-cell{background:color-mix(in srgb, #A7C7F2 7%, #fff);}
+  .nav-lock{margin-left:auto; font-size:10.5px; opacity:.55;}
+  .lock-modal{max-width:360px; width:90vw;}
+  .lock-note{font-size:12px; font-weight:700; color:var(--text-dim); margin:0 0 11px;}
+  .lock-input{
+    width:100%; padding:10px 12px !important; font-size:13px; font-family:inherit;
+    border:1px solid var(--border-strong) !important; border-radius:8px; background:#fff;
+  }
+  .lock-error{min-height:17px; margin-top:7px; font-size:11.5px; font-weight:800; color:var(--danger);}
+  .lock-card{text-align:center; padding:40px 24px;}
+  .lock-card-icon{font-size:34px; margin-bottom:10px;}
+  .lock-card .card-title{margin-bottom:4px;}
   .ww-range{font-size:11.5px; font-weight:700; color:var(--text-faint); margin-left:7px;}
   .ww-filters{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;}
   .ww-chip{
@@ -797,6 +808,9 @@
   tr.tr-resource-alert td{background:var(--accent-soft);}
   .ticket-bar.tb-done{opacity:.5;}
   .ticket-bar.tb-hold{box-shadow:0 0 0 2px var(--border-strong) inset; opacity:.85;}
+  /* 길이가 짧거나 아직 안 고른 롱폼: 테두리로 눈에 띄게 */
+  .ticket-bar.lf-check{box-shadow:0 0 0 2.5px var(--danger) inset, 0 1px 1px rgba(0,0,0,.06);}
+  .ticket-bar.lf-check.tb-done{opacity:.62;}
   @keyframes ticketJumpFlash{
     0%, 100% { box-shadow:0 0 0 0 rgba(232,169,52,0); filter:brightness(1); }
     15% { box-shadow:0 0 0 5px rgba(232,169,52,.95); filter:brightness(1.3); }
@@ -1975,10 +1989,16 @@ const DOW_LABEL = ['일','월','화','수','목','금','토'];
 const WORK_TYPES = ['라이브','오프라인 촬영','기획','이미지','롱폼','숏폼','언리얼','회의','etc'];
 /* 롱폼 영상은 히스토리를 쌓기 위해 길이를 반드시 고르게 한다 (종류는 선택) */
 const LONGFORM_LENGTHS = ['2분 미만','2분~5분','5분 이상'];
-const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','티저','현장스케치','개발자노트'];
+const LONGFORM_GENRES = ['예능형','패치노트/가이드','하이라이트','트레일러','티저','현장스케치','개발자노트','가편집/컷편집','리소스용'];
 /* 예전 이름 → 현재 이름 (이미 저장된 티켓도 그대로 읽히도록) */
 const LONGFORM_GENRE_ALIASES = {'디렉터 코멘터리':'개발자노트'};
 function needsLongformMeta(types){ return (types || []).includes('롱폼'); }
+/* 2주 보드에서 테두리로 눈에 띄게 할 롱폼:
+   영상 길이가 가장 짧은 구간이거나, 아직 길이를 고르지 않은 티켓 */
+function longformNeedsCheck(t){
+  if(!t || !ticketWorkTypes(t).includes('롱폼')) return false;
+  return !t.videoLength || t.videoLength === LONGFORM_LENGTHS[0];
+}
 /* 대시보드 유형별 표에서 롱폼은 영상 길이별 열로 나눠 센다 */
 const LF_COL = '롱폼·';
 const LF_UNSET = '미지정';
@@ -2114,7 +2134,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-13';
+const APP_VERSION = 'v2026.12.17-17';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -2550,8 +2570,8 @@ let mmExportWorker = null;
 /* 이번주 작업 현황 카드 */
 let weekWorkStatus = '전체';          // 전체 | 예정 | 완료 | 보류
 let weekWorkWorker = '전체';          // 전체 | 작업자 이름
-let weekWorkSortKey = 'worker';       // project | worker | status
-let weekWorkSortDesc = true;          // 기본: 작업자 내림차순
+let weekWorkSortKey = 'status';       // project | title | status
+let weekWorkSortDesc = false;         // 기본: 진행상황 오름차순 (예정 → 보류 → 완료)
 /* 노션 입력표에서 사용자가 합쳐 둔 행 묶음. 클라우드 공유 설정에 저장된다. */
 function mmMergeKey(worker){ return `${mmYear}-${mmMonth}-${worker}`; }
 function mmMergesFor(worker){
@@ -3570,7 +3590,7 @@ function wireWeekWorkCard(){
     el.onclick = ()=>{
       const key = el.dataset.sort;
       if(weekWorkSortKey === key) weekWorkSortDesc = !weekWorkSortDesc;
-      else { weekWorkSortKey = key; weekWorkSortDesc = true; }
+      else { weekWorkSortKey = key; weekWorkSortDesc = (key !== 'status'); }
       renderApp();
     };
   });
@@ -5312,7 +5332,15 @@ function renderPCApp(){
   const btnShare = document.getElementById('btnShareView');
   if(btnShare) btnShare.onclick = ()=>copyShareViewUrl();
   document.querySelectorAll('.nav-item').forEach(el=>{
-    el.onclick = ()=>{ currentView = el.dataset.view; renderApp(); };
+    el.onclick = ()=>{
+      const v = el.dataset.view;
+      if(isLockedView(v) && !viewUnlocked){
+        askViewPassword(LOCKED_VIEW_NAMES[v] || '', ()=>{ currentView = v; renderApp(); });
+        return;
+      }
+      currentView = v;
+      renderApp();
+    };
   });
   if(currentView==='board'){
     document.getElementById('modeTwoWeek').onclick = ()=>{ boardMode='twoWeek'; renderApp(); };
@@ -6240,7 +6268,8 @@ function modeToggleHtml(){
     </div>`;
 }
 function navItem(view,icon,label){
-  return `<div class="nav-item ${currentView===view?'active':''}" data-view="${view}"><span class="nav-icon">${icon}</span>${label}</div>`;
+  const locked = isLockedView(view) && !viewUnlocked;
+  return `<div class="nav-item ${currentView===view?'active':''}" data-view="${view}"><span class="nav-icon">${icon}</span>${label}${locked?'<span class="nav-lock">🔒</span>':''}</div>`;
 }
 function viewTitle(){
   return {mm:'월별 MM', mmexport:'월별 MM 입력', board:'일정 보드', dashboard:'대시보드', search:'티켓 검색', absence:'부재 관리'}[currentView];
@@ -6272,8 +6301,84 @@ function monthNavHtml(){
     </div>`;
 }
 
+/* =====================================================================
+   대시보드 · 월별 MM · 월별 MM 입력 잠금
+   같은 탭에서는 한 번만 입력하면 되고, 탭을 닫으면 다시 묻는다.
+   (화면 접근만 막는 간단한 장치이지 데이터 암호화는 아니다)
+   ===================================================================== */
+const LOCKED_VIEWS = ['dashboard','mm','mmexport'];
+const LOCKED_VIEW_NAMES = {dashboard:'대시보드', mm:'월별 MM', mmexport:'월별 MM 입력'};
+const VIEW_PASSWORD = 'BrandingTeam';
+const UNLOCK_KEY = 'schedule_view_unlocked';
+let viewUnlocked = (function(){
+  try{ return sessionStorage.getItem(UNLOCK_KEY) === '1'; }catch(e){ return false; }
+})();
+function isLockedView(v){ return LOCKED_VIEWS.includes(v); }
+function markUnlocked(){
+  viewUnlocked = true;
+  try{ sessionStorage.setItem(UNLOCK_KEY, '1'); }catch(e){}
+}
+/* 비밀번호 창을 띄우고, 맞으면 onOk 를 실행한다 */
+function askViewPassword(viewName, onOk){
+  if(document.getElementById('lockOverlay')) return;
+  const ov = document.createElement('div');
+  ov.className = 'overlay open';
+  ov.id = 'lockOverlay';
+  ov.innerHTML = `
+    <div class="modal lock-modal">
+      <div class="modal-head"><h3>🔒 ${escapeHtml(viewName)}</h3></div>
+      <div class="modal-body">
+        <p class="lock-note">이 화면은 비밀번호가 필요합니다.</p>
+        <input type="password" id="lockInput" class="lock-input" placeholder="비밀번호" autocomplete="current-password">
+        <div class="lock-error" id="lockError"></div>
+      </div>
+      <div class="modal-foot">
+        <div></div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-ghost" id="lockCancel">취소</button>
+          <button type="button" class="btn btn-primary" id="lockOk">확인</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  const input = ov.querySelector('#lockInput');
+  const err = ov.querySelector('#lockError');
+  const close = ()=> ov.remove();
+  const submit = ()=>{
+    if(input.value === VIEW_PASSWORD){
+      markUnlocked();
+      close();
+      onOk();
+      return;
+    }
+    err.textContent = '비밀번호가 맞지 않습니다.';
+    input.value = '';
+    input.focus();
+  };
+  ov.querySelector('#lockOk').onclick = submit;
+  ov.querySelector('#lockCancel').onclick = close;
+  input.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); submit(); } });
+  ov.addEventListener('mousedown', e=>{ if(e.target === ov) close(); });
+  setTimeout(()=> input.focus(), 50);
+}
+function lockedScreenHtml(view){
+  return `
+    <div class="card lock-card">
+      <div class="lock-card-icon">🔒</div>
+      <p class="card-title">${escapeHtml(LOCKED_VIEW_NAMES[view] || '')}</p>
+      <p class="card-sub">이 화면은 비밀번호가 필요합니다.</p>
+      <button type="button" class="save-panel-btn primary" id="lockRetry" style="flex:0 0 auto; margin-top:4px;">비밀번호 입력</button>
+    </div>`;
+}
+
 function renderContent(){
   const el = document.getElementById('content');
+  if(isLockedView(currentView) && !viewUnlocked){
+    el.innerHTML = lockedScreenHtml(currentView);
+    const btn = document.getElementById('lockRetry');
+    if(btn) btn.onclick = ()=> askViewPassword(LOCKED_VIEW_NAMES[currentView], ()=> renderApp());
+    return;
+  }
   if(currentView==='mm') el.innerHTML = renderMMView();
   else if(currentView==='mmexport') el.innerHTML = renderMMExportView();
   else if(currentView==='board') el.innerHTML = renderBoard();
@@ -6394,7 +6499,7 @@ function renderTwoWeekBoard(){
         const showStartBold = isFirstSeg && t.startDate >= rangeStart && t.startDate <= rangeEnd;
         const showEndBold = isLastSeg && t.endDate >= rangeStart && t.endDate <= rangeEnd;
         return `
-          <div class="ticket-bar reserve-bar ${statusCls}" data-id="${t.id}" title="${escapeHtml(title)}"
+          <div class="ticket-bar reserve-bar ${statusCls} ${longformNeedsCheck(t)?'lf-check':''}" data-id="${t.id}" title="${escapeHtml(title)}"
                style="grid-column:${a+1} / ${b+2}; grid-row:${lane+1};">
             <div class="seg seg-main" style="flex:1 0 0; background:${color};">
               ${showStartBold ? `<span class="edge-date start-edge">${fmtShort(t.startDate)}</span>` : ''}
@@ -6460,7 +6565,7 @@ function renderTwoWeekBoard(){
         const showEndBold = isLastSeg && t.endDate >= rangeStart && t.endDate <= rangeEnd;
 
         return `
-          <div class="ticket-bar ${statusCls}" data-id="${t.id}" title="${escapeHtml(title)}"
+          <div class="ticket-bar ${statusCls} ${longformNeedsCheck(t)?'lf-check':''}" data-id="${t.id}" title="${escapeHtml(title)}"
                style="grid-column:${totalStartIdx+1} / ${totalEndIdx+2}; grid-row:${lane+1};">
             <div class="seg seg-main ${isAbsence?'absence-bar':''}" style="flex:1 0 0; background:${color};">
               ${showStartBold ? `<span class="edge-date start-edge">${fmtShort(t.startDate)}</span>` : ''}
