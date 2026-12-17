@@ -2134,7 +2134,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-17';
+const APP_VERSION = 'v2026.12.17-18';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -6308,7 +6308,17 @@ function monthNavHtml(){
    ===================================================================== */
 const LOCKED_VIEWS = ['dashboard','mm','mmexport'];
 const LOCKED_VIEW_NAMES = {dashboard:'대시보드', mm:'월별 MM', mmexport:'월별 MM 입력'};
-const VIEW_PASSWORD = 'BrandingTeam';
+/* 공용 비밀번호 대신, 등록된 사람이 자기 전화번호를 넣는다.
+   숫자만 비교하므로 010-7722-1922, 010 7722 1922 처럼 적어도 통과한다. */
+const ALLOWED_PHONES = [
+  '01077221922',
+  '01071442597',
+  '01054887953',
+  '01099313263',
+  '01088843071'
+];
+function onlyDigits(v){ return String(v || '').replace(/[^0-9]/g, ''); }
+function isAllowedPhone(v){ return ALLOWED_PHONES.includes(onlyDigits(v)); }
 const UNLOCK_KEY = 'schedule_view_unlocked';
 let viewUnlocked = (function(){
   try{ return sessionStorage.getItem(UNLOCK_KEY) === '1'; }catch(e){ return false; }
@@ -6328,8 +6338,8 @@ function askViewPassword(viewName, onOk){
     <div class="modal lock-modal">
       <div class="modal-head"><h3>🔒 ${escapeHtml(viewName)}</h3></div>
       <div class="modal-body">
-        <p class="lock-note">이 화면은 비밀번호가 필요합니다.</p>
-        <input type="password" id="lockInput" class="lock-input" placeholder="비밀번호" autocomplete="current-password">
+        <p class="lock-note">등록된 전화번호를 입력해주세요.</p>
+        <input type="tel" inputmode="numeric" id="lockInput" class="lock-input" placeholder="010-0000-0000" autocomplete="off">
         <div class="lock-error" id="lockError"></div>
       </div>
       <div class="modal-foot">
@@ -6345,13 +6355,13 @@ function askViewPassword(viewName, onOk){
   const err = ov.querySelector('#lockError');
   const close = ()=> ov.remove();
   const submit = ()=>{
-    if(input.value === VIEW_PASSWORD){
+    if(isAllowedPhone(input.value)){
       markUnlocked();
       close();
       onOk();
       return;
     }
-    err.textContent = '비밀번호가 맞지 않습니다.';
+    err.textContent = '등록되지 않은 번호입니다.';
     input.value = '';
     input.focus();
   };
@@ -6366,8 +6376,8 @@ function lockedScreenHtml(view){
     <div class="card lock-card">
       <div class="lock-card-icon">🔒</div>
       <p class="card-title">${escapeHtml(LOCKED_VIEW_NAMES[view] || '')}</p>
-      <p class="card-sub">이 화면은 비밀번호가 필요합니다.</p>
-      <button type="button" class="save-panel-btn primary" id="lockRetry" style="flex:0 0 auto; margin-top:4px;">비밀번호 입력</button>
+      <p class="card-sub">등록된 전화번호를 입력해야 볼 수 있습니다.</p>
+      <button type="button" class="save-panel-btn primary" id="lockRetry" style="flex:0 0 auto; margin-top:4px;">전화번호 입력</button>
     </div>`;
 }
 
