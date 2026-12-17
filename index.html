@@ -2203,7 +2203,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-33';
+const APP_VERSION = 'v2026.12.17-34';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -7161,7 +7161,7 @@ function renderBoardSummary(){
       ${summaryBandHtml(upMonthPool)}
       ${upcoming.length ? `
       <table class="simple">
-        <thead><tr><th>시작까지</th><th>담당자</th><th>프로젝트</th><th>제목</th><th>리소스</th><th>레퍼런스</th></tr></thead>
+        <thead><tr><th>시작까지</th><th>담당자 · 프로젝트 · 제목</th><th>리소스</th><th>레퍼런스</th></tr></thead>
         <tbody>
           ${upcoming.map(t=>{
             const dday = businessDaysBetween(today, t.startDate) - 1;
@@ -7169,9 +7169,7 @@ function renderBoardSummary(){
             const isAbsenceRow = t.project==='부재';
             return `<tr class="ticket-row ${needsResourceCheck?'tr-resource-alert':''} ${isAbsenceRow?'tr-absence':''}" data-id="${t.id}" style="cursor:pointer;">
               <td style="min-width:86px; white-space:nowrap;">${fmtShort(t.startDate)} (D-${Math.max(dday,0)})</td>
-              <td style="min-width:84px;">${whoBadgeHtml(t)}</td>
-              <td style="min-width:46px;"><b class="ww-proj" style="color:${PROJECT_COLORS[t.project] || '#555'}">${escapeHtml(t.project)}</b></td>
-              <td>${needsResourceCheck?'<span class="resource-flag-badge" title="리소스 마감일까지 도착 확인이 필요합니다">❗ 리소스 확인</span>':''}${wtPrefixOf(t)}${escapeHtml(t.title)}${qtyBadge(t)}</td>
+              <td>${needsResourceCheck?'<span class="resource-flag-badge" title="리소스 마감일까지 도착 확인이 필요합니다">❗ 리소스 확인</span>':''}${whoBadgeHtml(t)}<b class="ww-proj" style="color:${PROJECT_COLORS[t.project] || '#555'}">${escapeHtml(t.project)}</b>${escapeHtml(t.title)}${qtyBadge(t)}</td>
               <td>${renderResourceCell(t)}</td>
               <td>${renderResourceField((t.referenceLinks&&t.referenceLinks.length)?t.referenceLinks:t.referenceLink, '레퍼런스')}</td>
             </tr>`;
