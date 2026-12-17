@@ -2212,7 +2212,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-41';
+const APP_VERSION = 'v2026.12.17-42';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -2646,6 +2646,9 @@ function typeBarHtml(types){
    ===================================================================== */
 let mmExportWorker = null;
 /* 이번주 작업 현황 카드 */
+let weekWorkOffset = 0;   // 이번주 작업 현황: -1 지난주 · 0 이번주 · 1 다음주
+let upMonthOffset = 0;    // 이번달 작업 현황: -1 지난달 · 0 이번달 · 1 다음달
+const RANGE_WORD = {'-1':'지난', '0':'이번', '1':'다음'};
 let weekWorkStatus = '전체';          // 전체 | 예정 | 완료 | 보류
 let weekWorkWorker = '전체';          // 전체 | 작업자 이름
 let weekWorkSortKey = 'status';       // project | title | status
@@ -3688,6 +3691,16 @@ function renderMMCard(){
     </div>`;
 }
 function wireWeekWorkCard(){
+  /* 주·달 이동 화살표 (앞뒤로 한 칸씩만) */
+  const wwPrev = document.getElementById('wwPrev');
+  const wwNext = document.getElementById('wwNext');
+  if(wwPrev) wwPrev.onclick = ()=>{ if(weekWorkOffset > -1){ weekWorkOffset--; renderApp(); } };
+  if(wwNext) wwNext.onclick = ()=>{ if(weekWorkOffset < 1){ weekWorkOffset++; renderApp(); } };
+  const upPrev = document.getElementById('upPrev');
+  const upNext = document.getElementById('upNext');
+  if(upPrev) upPrev.onclick = ()=>{ if(upMonthOffset > -1){ upMonthOffset--; renderApp(); } };
+  if(upNext) upNext.onclick = ()=>{ if(upMonthOffset < 1){ upMonthOffset++; renderApp(); } };
+
   const card = document.getElementById('weekWorkCard');
   if(!card) return;
   card.querySelectorAll('.ww-chip[data-status]').forEach(el=>{
@@ -7016,7 +7029,7 @@ function renderBoardSummary(){
   ];
   const WEEK_STATUS_ORDER = {'예정':0, '보류':1, '완료':2};
 
-  const wwMon = toISO(mondayOf(parseISO(todayISO())));
+  const wwMon = toISO(addDays(mondayOf(parseISO(todayISO())), weekWorkOffset * 7));
   const wwSun = toISO(addDays(parseISO(wwMon), 6));
   const wwVisible = visibleWorkers();      // 달력에서 숨긴 작업자는 여기서도 빼준다
   const weekPool = TICKETS.filter(t=>
@@ -7142,8 +7155,15 @@ function renderBoardSummary(){
 
   const progressCard = `
     <div class="card" id="weekWorkCard">
-      <p class="card-title">이번주 작업 현황</p>
-      <p class="card-sub">이번 주에 걸쳐 있는 모든 티켓 · 업무 유형별로 묶어 표시합니다 · 달력에서 숨긴 작업자는 제외됩니다</p>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:2px; flex-wrap:wrap;">
+        <p class="card-title" style="margin-bottom:0;">${RANGE_WORD[weekWorkOffset]}주 작업 현황</p>
+        <div class="range-nav" style="gap:4px;">
+          <button class="range-btn" id="wwPrev" ${weekWorkOffset <= -1 ? 'disabled' : ''}>‹</button>
+          <div class="range-label" style="min-width:auto; width:auto; font-size:12.5px; white-space:nowrap;">${fmtShort(wwMon)} ~ ${fmtShort(wwSun)}</div>
+          <button class="range-btn" id="wwNext" ${weekWorkOffset >= 1 ? 'disabled' : ''}>›</button>
+        </div>
+      </div>
+      <p class="card-sub">그 주에 걸쳐 있는 모든 티켓 · 업무 유형별로 묶어 표시합니다 · 달력에서 숨긴 작업자는 제외됩니다</p>
       ${wwSummaryHtml}
       <div class="ww-filters" id="wwFilters">
         ${['전체','예정','완료','보류'].map(st=>`
@@ -7161,12 +7181,12 @@ function renderBoardSummary(){
       ${wwGroupHtml || `<div class="empty-note">${(()=>{
         const who = weekWorkWorker === '전체' ? '' : `${weekWorkWorker} 님의 `;
         const st = weekWorkStatus === '전체' ? '' : `'${weekWorkStatus}' 상태인 `;
-        return `이번 주에 ${who}${st}작업이 없습니다.`;
+        return `${RANGE_WORD[weekWorkOffset]}주에 ${who}${st}작업이 없습니다.`;
       })()}</div>`}
     </div>`;
 
   /* 합계는 이번 달에 걸쳐 있는 작업 전부 (이미 완료한 것까지 포함해서 그 달의 작업량을 본다) */
-  const [upMonthS, upMonthE] = monthRange(0);
+  const [upMonthS, upMonthE] = monthRange(upMonthOffset);
   const upMonthPool = TICKETS.filter(t=>
     t.project !== '부재' &&
     t.endDate >= upMonthS && t.startDate <= upMonthE &&
@@ -7176,8 +7196,15 @@ function renderBoardSummary(){
 
   const upcomingCard = `
     <div class="card">
-      <p class="card-title">이번달 작업 예정</p>
-      <p class="card-sub">위 합계는 ${upMonthLabel}에 걸쳐 있는 작업 전부(완료분 포함) · 아래 표는 아직 완료하지 않은 '예정' 티켓을 마감일이 급한 순으로 · <span class="resource-flag-badge" style="margin-right:0;">❗ 리소스 확인</span> 표시는 리소스 도착 확인이 필요한 티켓입니다</p>
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:2px; flex-wrap:wrap;">
+        <p class="card-title" style="margin-bottom:0;">${RANGE_WORD[upMonthOffset]}달 작업 현황</p>
+        <div class="range-nav" style="gap:4px;">
+          <button class="range-btn" id="upPrev" ${upMonthOffset <= -1 ? 'disabled' : ''}>‹</button>
+          <div class="range-label" style="min-width:auto; width:auto; font-size:12.5px; white-space:nowrap;">${upMonthLabel}</div>
+          <button class="range-btn" id="upNext" ${upMonthOffset >= 1 ? 'disabled' : ''}>›</button>
+        </div>
+      </div>
+      <p class="card-sub">위 합계는 ${upMonthLabel}에 걸쳐 있는 작업 전부(완료분 포함) · 아래 표는 달과 상관없이 아직 완료하지 않은 '예정' 티켓을 마감일이 급한 순으로 보여줍니다</p>
       ${summaryBandHtml(upMonthPool)}
       ${upcoming.length ? `
       <table class="simple">
