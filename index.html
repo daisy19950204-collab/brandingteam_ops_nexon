@@ -805,6 +805,9 @@
   .deadline-danger{color:var(--danger); font-weight:800;}
   .qty-badge{display:inline-block; font-size:10.5px; font-weight:800; color:var(--accent-dark); background:var(--accent-soft); padding:1px 6px; border-radius:8px; vertical-align:middle;}
   /* 유형이 여럿인 티켓: 유형마다 색을 달리해 '이미지1 숏폼1' 식으로 표기 */
+  .csv-copy-btn{background:#1B7A4D !important; border-color:#1B7A4D !important; color:#fff !important; font-weight:800;}
+  .csv-copy-btn:hover{background:#176840 !important;}
+  .csv-hint{font-size:11.5px; font-weight:800; color:var(--text-dim);}
   .qty-badge.wt-qty{
     color:#2A2E35; background:color-mix(in srgb, var(--wtc) 62%, #fff);
     border:1px solid color-mix(in srgb, var(--wtc) 85%, #fff);
@@ -2020,6 +2023,35 @@ function lfColLabel(k){ return String(k).slice(LF_COL.length); }
 /* 집계에 쓸 유형 키: 롱폼이면 길이별 키로 바꾼다 */
 function matrixTypeKey(t, wt){ return wt === '롱폼' ? lfColOf(t) : wt; }
 /* 표에 세울 열 목록. 길이 미지정 롱폼이 하나도 없으면 그 열은 만들지 않는다 */
+/* 평균 소요일 표에서 롱폼은 '영상 종류'별 열로 나눈다.
+   한 티켓에 종류가 여러 개면 각 종류 열에 모두 들어간다. */
+const LFG_COL = '롱폼종류·';
+const LFG_UNSET = '미지정';
+function isLfgCol(k){ return String(k).startsWith(LFG_COL); }
+function lfgColLabel(k){ return String(k).slice(LFG_COL.length); }
+function lfgKeysOf(t){
+  const gs = ticketVideoGenres(t);
+  return (gs.length ? gs : [LFG_UNSET]).map(g=> LFG_COL + g);
+}
+function lfgMatchesCol(t, col){
+  const g = lfgColLabel(col);
+  return g === LFG_UNSET ? !ticketVideoGenres(t).length : ticketVideoGenres(t).includes(g);
+}
+/* 실제로 쓰인 종류만 열로 만든다 (안 쓰인 종류로 표가 넓어지지 않도록) */
+function genreTypeCols(baseTypes, tickets){
+  const used = new Set();
+  (tickets || []).forEach(t=>{
+    if(ticketWorkTypes(t).includes('롱폼')) lfgKeysOf(t).forEach(k=> used.add(k));
+  });
+  const out = [];
+  baseTypes.forEach(wt=>{
+    if(wt !== '롱폼'){ out.push(wt); return; }
+    LONGFORM_GENRES.forEach(g=>{ if(used.has(LFG_COL + g)) out.push(LFG_COL + g); });
+    if(used.has(LFG_COL + LFG_UNSET)) out.push(LFG_COL + LFG_UNSET);
+    if(!used.size) out.push(wt);                 // 롱폼 티켓이 없으면 빈 '롱폼' 열 하나
+  });
+  return out;
+}
 function matrixTypeCols(tickets){
   const hasUnset = (tickets || []).some(t=>
     ticketWorkTypes(t).includes('롱폼') && !t.videoLength);
@@ -2111,6 +2143,7 @@ let monthFilterWorker = null; // 월간 보기에서 특정 작업자만 필터�
 let boardTypeFilters = []; // 보드(2주/월) 상단 유형 색상 버튼 클릭 시 선택된 유형들만 필터링 (빈 배열이면 전체, 여러 개 동시 선택 가능)
 let workerCardMonthOffset = 0; // 대시보드 "작업자별 유형 티켓수" 카드의 월 이동 (0=이번달)
 let projectCardMonthOffset = 0; // 대시보드 "프로젝트별 유형 티켓수" 카드의 월 이동 (0=이번달)
+let csvCardMonthOffset = 0;     // 대시보드 맨 위 "월별 티켓 CSV" 카드의 월 이동 (0=이번달)
 let searchText = ''; // 티켓 검색 탭: 자유 검색어
 let searchStatusFilters = []; // 티켓 검색 탭: 상태 필터 (여러 개 동시 선택 가능)
 let searchTypeFilters = []; // 티켓 검색 탭: 업무 유형 필터 (여러 개 동시 선택 가능)
@@ -2146,7 +2179,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-23';
+const APP_VERSION = 'v2026.12.17-25';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -5202,6 +5235,64 @@ function showToast(msg, durationMs){
   if(toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(()=>el.classList.remove('show'), durationMs || 2200);
 }
+/* ============================= 월별 티켓 CSV =============================
+   분석용으로 티켓의 모든 항목을 한 줄씩 뽑는다. 엑셀·시트에 그대로 붙여넣을 수 있다. */
+const TICKET_CSV_COLUMNS = [
+  ['id',              t=> t.id],
+  ['프로젝트',          t=> t.project || ''],
+  ['프로젝트명',        t=> NEXON_PROJECT_NAMES[t.project] || t.project || ''],
+  ['제목',             t=> t.title || ''],
+  ['담당자',           t=> (t.assignees || []).join(' / ')],
+  ['담당자수',         t=> (t.assignees || []).length],
+  ['업무유형',          t=> ticketWorkTypes(t).join(' / ')],
+  ['유형별수량',        t=> ticketWorkTypes(t).map(wt=> `${wt}:${wtQtyOf(t, wt)}`).join(' / ')],
+  ['총건수',           t=> ticketUnitCount(t)],
+  ['롱폼영상길이',      t=> t.videoLength || ''],
+  ['롱폼영상종류',      t=> ticketVideoGenres(t).join(' / ')],
+  ['진행상황',          t=> ticketStatus(t)],
+  ['시작일',           t=> t.startDate || ''],
+  ['마감일',           t=> t.endDate || ''],
+  ['완료일',           t=> t.actualEndDate || ''],
+  ['예상영업일',        t=> fmtDays(expectedWorkDays(t))],
+  ['실제영업일',        t=> t.actualEndDate ? fmtDays(actualBusinessDays(t)) : ''],
+  ['주말근무_토',       t=> t.weekendSat ? 'Y' : ''],
+  ['주말근무_일',       t=> t.weekendSun ? 'Y' : ''],
+  ['리소스확인필요',     t=> t.resourceCheckNeeded ? 'Y' : ''],
+  ['리소스마감일',      t=> t.resourceDeadline || ''],
+  ['리소스링크',        t=> ((t.resourceLinks && t.resourceLinks.length) ? t.resourceLinks : [t.memo || '']).filter(Boolean).join(' / ')],
+  ['기획안첨부',        t=> (t.sbFiles || []).map(f=> (f && (f.url || f.name)) || f).filter(Boolean).join(' / ')],
+  ['참고링크',          t=> ((t.referenceLinks && t.referenceLinks.length) ? t.referenceLinks : [t.referenceLink || '']).filter(Boolean).join(' / ')],
+  ['SB기획',           t=> t.sb || ''],
+  ['사양',             t=> t.spec || ''],
+  ['내용',             t=> t.body || ''],
+  ['메모',             t=> t.memo || ''],
+  ['등록일시',          t=> t.createdAt || ''],
+  ['수정일시',          t=> t.updatedAt || '']
+];
+function csvCell(v){
+  /* 줄바꿈은 한 줄로 눕히고, 따옴표는 두 번 적어 CSV 규칙을 지킨다 */
+  const str = String(v === null || v === undefined ? '' : v).replace(/\r?\n/g, ' / ').trim();
+  return '"' + str.replace(/"/g, '""') + '"';
+}
+function ticketsToCsv(list){
+  const head = TICKET_CSV_COLUMNS.map(c=> csvCell(c[0])).join(',');
+  const body = list.map(t=> TICKET_CSV_COLUMNS.map(c=>{
+    let v = '';
+    try{ v = c[1](t); }catch(e){ v = ''; }
+    return csvCell(v);
+  }).join(','));
+  return [head].concat(body).join('\n');
+}
+/* CSV 대상: 그 달에 걸쳐 있는 티켓 전부 (부재·예비 포함해서 분석에 쓰도록) */
+function csvMonthTickets(offset){
+  const [ms, me] = monthRange(offset);
+  return TICKETS
+    .filter(t=> t.startDate <= me && t.endDate >= ms)
+    .slice()
+    .sort((a,b)=> (a.startDate || '').localeCompare(b.startDate || '') ||
+                  String(a.title || '').localeCompare(String(b.title || ''), 'ko'));
+}
+
 async function copyTextToClipboard(text){
   try{
     await navigator.clipboard.writeText(text);
@@ -7167,11 +7258,16 @@ function renderDashboard(){
   // ---- 작업자별 · 유형별 평균 소요 영업일 (전체 기간 기준, 부재 제외, 라이브·오프라인 촬영 제외) ----
   const AVG_DAYS_WORK_TYPES = WORK_TYPES.filter(wt=> wt!=='라이브' && wt!=='오프라인 촬영');
   const avgDaysAllTickets = TICKETS.filter(t=> !isReserveTicket(t) && t.project !== '부재' && ticketWorkTypes(t).some(w=> AVG_DAYS_WORK_TYPES.includes(w)));
+  const avgDaysCols = genreTypeCols(AVG_DAYS_WORK_TYPES, avgDaysAllTickets);
   function avgDaysRows(){
     return WORKERS.map(w=>{
       const counts = {};
-      AVG_DAYS_WORK_TYPES.forEach(wt=>{
-        const ts = avgDaysAllTickets.filter(t=> ticketWorkTypes(t).includes(wt) && t.assignees.includes(w));
+      avgDaysCols.forEach(col=>{
+        const genreCol = isLfgCol(col);
+        const wt = genreCol ? '롱폼' : col;
+        const ts = avgDaysAllTickets.filter(t=>
+          ticketWorkTypes(t).includes(wt) && t.assignees.includes(w) &&
+          (!genreCol || lfgMatchesCol(t, col)));
         if(ts.length){
           // 티켓 하나에 여러 개(수량)가 묶여 있으면 총 소요일을 수량으로 나눠 '건당' 일수로 환산해 평균에 반영
           // 예: 숏폼 5개를 5영업일 만에 처리했다면 건당 1일로 계산됨
@@ -7181,7 +7277,7 @@ function renderDashboard(){
           const doneTs = ts.filter(t=> t.actualEndDate);
           const doneQty = doneTs.reduce((sum,t)=> sum + wtQtyOf(t, wt), 0);
           const actAvg = doneQty ? doneTs.reduce((sum,t)=> sum+actualBusinessDays(t), 0) / doneQty : null;
-          counts[wt] = {exp: expAvg, act: actAvg};
+          counts[col] = {exp: expAvg, act: actAvg, n: ts.length};
         }
       });
       return {label:w, counts};
@@ -7228,21 +7324,36 @@ function renderDashboard(){
   }
 
   function avgDaysMatrixTable(rows, types){
-    return `
-    <table class="simple compact-matrix">
-      <thead><tr>
+    const gCount = types.filter(isLfgCol).length;
+    const head = gCount ? `
+      <tr>
+        <th rowspan="2">작업자</th>
+        ${types.map((wt,i)=>{
+          if(isLfgCol(wt)) return i === types.findIndex(isLfgCol)
+            ? `<th colspan="${gCount}" class="lf-head">${WORK_TYPE_ICONS['롱폼']} 롱폼 (영상 종류별)</th>` : '';
+          return `<th rowspan="2">${WORK_TYPE_ICONS[wt]} ${wt}</th>`;
+        }).join('')}
+      </tr>
+      <tr>
+        ${types.filter(isLfgCol).map(wt=>`<th class="lf-sub">${escapeHtml(lfgColLabel(wt))}</th>`).join('')}
+      </tr>` : `
+      <tr>
         <th>작업자</th>
         ${types.map(wt=>`<th>${WORK_TYPE_ICONS[wt]} ${wt}</th>`).join('')}
-      </tr></thead>
+      </tr>`;
+    return `
+    <table class="simple compact-matrix">
+      <thead>${head}</thead>
       <tbody>
         ${rows.map(r=>`
           <tr>
             <td><b>${r.label}</b></td>
             ${types.map(wt=>{
               const v = r.counts[wt];
-              if(!v) return '<td>-</td>';
+              const cls = isLfgCol(wt) ? 'lf-cell' : '';
+              if(!v) return `<td class="${cls}">-</td>`;
               const actStr = v.act===null ? '-' : fmtDays(v.act)+'일';
-              return `<td title="예상 / 실제">${fmtDays(v.exp)}일 / ${actStr}</td>`;
+              return `<td class="${cls}" title="예상 / 실제 · 티켓 ${v.n}건">${fmtDays(v.exp)}일 / ${actStr}</td>`;
             }).join('')}
           </tr>`).join('')}
       </tbody>
@@ -7280,7 +7391,27 @@ function renderDashboard(){
     </table>`;
   }
 
+  const csvMonthDate = new Date(year, now.getMonth()+csvCardMonthOffset, 1);
+  const csvMonthLabel = `${csvMonthDate.getFullYear()}년 ${csvMonthDate.getMonth()+1}월`;
+  const csvRowCount = csvMonthTickets(csvCardMonthOffset).length;
+
   return `
+    <div class="card" id="csvCard">
+      <div style="display:flex; align-items:center; justify-content:flex-start; gap:10px; margin-bottom:2px; flex-wrap:wrap;">
+        <p class="card-title" style="margin-bottom:0;">월별 티켓 내보내기</p>
+        <span style="background:var(--accent); color:#fff; font-weight:800; font-size:12.5px; padding:4px 12px; border-radius:16px; white-space:nowrap;">${csvRowCount}건</span>
+        <div class="range-nav" style="gap:4px;">
+          <button class="range-btn" id="csvCardPrev">‹</button>
+          <div class="range-label" style="min-width:auto; width:auto; font-size:12.5px; white-space:nowrap;">${csvMonthLabel}</div>
+          <button class="range-btn" id="csvCardNext">›</button>
+        </div>
+      </div>
+      <p class="card-sub">그 달에 걸쳐 있는 티켓을 모든 항목(${TICKET_CSV_COLUMNS.length}개 열)과 함께 CSV로 복사합니다 · 엑셀·시트에 바로 붙여넣어 분석용으로 쓰세요 · 부재·예비 티켓도 포함됩니다</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button type="button" class="save-panel-btn primary csv-copy-btn" id="csvCopyBtn" style="flex:0 0 auto;">📋 CSV 복사</button>
+        <span class="csv-hint" id="csvCopyHint"></span>
+      </div>
+    </div>
     <div class="card">
       <div style="display:flex; align-items:center; justify-content:flex-start; gap:10px; margin-bottom:2px;">
         <p class="card-title" style="margin-bottom:0;">작업자별 · 유형별 티켓 수</p>
@@ -7309,8 +7440,8 @@ function renderDashboard(){
     </div>
     <div class="card">
       <p class="card-title">담당자별 · 유형별 평균 소요 영업일</p>
-      <p class="card-sub">'예상 작업일수(월~금 순수) 평균 / 실제 소요(겹침·반차 반영) 평균' · 전체 기간 기준 (부재·라이브·오프라인 촬영 제외, 수량 있는 티켓은 건당 일수로 환산, 실제는 완료 티켓만 집계)</p>
-      ${avgDaysAllTickets.length ? avgDaysMatrixTable(avgDaysRows(), AVG_DAYS_WORK_TYPES) : `<div class="empty-note">등록된 작업이 없습니다.</div>`}
+      <p class="card-sub">'예상 작업일수(월~금 순수) 평균 / 실제 소요(겹침·반차 반영) 평균' · 전체 기간 기준 (부재·라이브·오프라인 촬영 제외, 수량 있는 티켓은 건당 일수로 환산, 실제는 완료 티켓만 집계) · 롱폼은 영상 종류별로 나눠 집계하며, 종류를 여러 개 고른 티켓은 각 종류에 모두 반영됩니다</p>
+      ${avgDaysAllTickets.length ? avgDaysMatrixTable(avgDaysRows(), avgDaysCols) : `<div class="empty-note">등록된 작업이 없습니다.</div>`}
     </div>
     <div class="card">
       <p class="card-title">작업자별 분기 작업 조회</p>
@@ -7955,6 +8086,24 @@ function wireDashboardWorkerCardNav(){
   const projPrevBtn = document.getElementById('projectCardPrev');
   const projNextBtn = document.getElementById('projectCardNext');
   if(projPrevBtn){
+    const csvPrev = document.getElementById('csvCardPrev');
+    const csvNext = document.getElementById('csvCardNext');
+    if(csvPrev) csvPrev.onclick = ()=>{ csvCardMonthOffset--; renderContent(); };
+    if(csvNext) csvNext.onclick = ()=>{ csvCardMonthOffset++; renderContent(); };
+    const csvBtn = document.getElementById('csvCopyBtn');
+    if(csvBtn) csvBtn.onclick = async ()=>{
+      const list = csvMonthTickets(csvCardMonthOffset);
+      const hint = document.getElementById('csvCopyHint');
+      if(!list.length){
+        if(hint) hint.textContent = '그 달에 티켓이 없습니다.';
+        return;
+      }
+      const ok = await copyTextToClipboard(ticketsToCsv(list));
+      if(hint) hint.textContent = ok
+        ? `✅ ${list.length}건 · ${TICKET_CSV_COLUMNS.length}개 열 복사했습니다`
+        : '복사에 실패했습니다. 다시 눌러주세요.';
+      showToast(ok ? `CSV ${list.length}건을 복사했습니다` : 'CSV 복사에 실패했습니다');
+    };
     projPrevBtn.onclick = ()=>{ projectCardMonthOffset--; renderContent(); };
     projNextBtn.onclick = ()=>{ projectCardMonthOffset++; renderContent(); };
   }
