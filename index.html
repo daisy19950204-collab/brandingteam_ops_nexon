@@ -2134,7 +2134,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.17-18';
+const APP_VERSION = 'v2026.12.17-19';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -6757,11 +6757,15 @@ function renderBoardSummary(){
     ['예정','완료','보류'].includes(ticketStatus(t)) &&
     (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
+  /* 건수는 티켓 개수가 아니라 티켓 안에서 지정한 유형별 수량(이미지 3건 등)을 합해서 센다 */
+  const wwSum = list => list.reduce((n, t)=> n + ticketUnitCount(t), 0);
+  const wwGroupSum = (list, types) => list.reduce((n, t)=>
+    n + ticketWorkTypes(t).filter(wt=> types.includes(wt)).reduce((m, wt)=> m + wtQtyOf(t, wt), 0), 0);
   const wwCount = st => {
     const base = weekWorkWorker === '전체'
       ? weekPool
       : weekPool.filter(t=> (t.assignees || []).includes(weekWorkWorker));
-    return st === '전체' ? base.length : base.filter(t=> ticketStatus(t) === st).length;
+    return wwSum(st === '전체' ? base : base.filter(t=> ticketStatus(t) === st));
   };
   if(weekWorkWorker !== '전체' && !wwVisible.includes(weekWorkWorker)) weekWorkWorker = '전체';
   const wwByWorker = weekWorkWorker === '전체'
@@ -6770,9 +6774,9 @@ function renderBoardSummary(){
   const wwFiltered = weekWorkStatus === '전체'
     ? wwByWorker
     : wwByWorker.filter(t=> ticketStatus(t) === weekWorkStatus);
-  const wwWorkerCount = w => w === '전체'
-    ? weekPool.length
-    : weekPool.filter(t=> (t.assignees || []).includes(w)).length;
+  const wwWorkerCount = w => wwSum(w === '전체'
+    ? weekPool
+    : weekPool.filter(t=> (t.assignees || []).includes(w)));
 
   const wwSortRows = rows=>{
     const dir = weekWorkSortDesc ? -1 : 1;
@@ -6811,7 +6815,7 @@ function renderBoardSummary(){
     if(!rows.length) return '';
     return `
       <div class="ww-group">
-        <div class="ww-group-head"><span>${g.icon}</span>${g.key}<em>${rows.length}건</em></div>
+        <div class="ww-group-head"><span>${g.icon}</span>${g.key}<em>${wwGroupSum(rows.map(r=>r.t), g.types)}건</em></div>
         <table class="simple ww-table">
           <colgroup>
             <col class="ww-c-title"><col class="ww-c-st">
