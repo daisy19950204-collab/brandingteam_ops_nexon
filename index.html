@@ -841,6 +841,23 @@
   .csv-copy-btn:hover{background:#176840 !important;}
   .csv-hint{font-size:11.5px; font-weight:800; color:var(--text-dim);}
   .off-note{font-size:11px; font-weight:800; color:var(--danger); margin-left:3px;}
+  /* 수정 기간 바 — 본 일정과 구분되도록 빗금 */
+  .rev-seg{
+    color:#4A3B12;
+    background:repeating-linear-gradient(135deg,
+      #FBEFCB 0 7px, #F3E2AE 7px 14px);
+    box-shadow:0 0 0 1.5px #D9BE6A inset;
+  }
+  .rev-bar .seg-label{font-weight:900; font-size:11.5px;}
+  .rev-field{margin-top:-4px;}
+  .rev-dates{display:flex; gap:10px; margin-top:9px;}
+  .rev-dates .field{flex:1 1 0; margin-bottom:0;}
+  .rev-dot{margin-left:3px; font-size:10.5px;}
+  .rev-chip{
+    display:inline-flex; align-items:center; gap:5px; margin-left:6px; padding:1px 7px;
+    border-radius:9px; background:#F6E7B6; border:1px solid #D9BE6A;
+    font-size:10.5px; font-weight:900; color:#4A3B12; vertical-align:middle;
+  }
   /* 마감일 칸은 글자에 딱 맞게 좁히고, 그 옆 '리소스 필요' 칸은 머리글 글자에 맞춘다 */
   .dday-cell{width:1%; white-space:nowrap; padding-left:9px !important; padding-right:9px !important;}
   .res-flag-cell{width:1%; white-space:nowrap; text-align:center;
@@ -2238,7 +2255,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.21-1';
+const APP_VERSION = 'v2026.12.23-3';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -4013,6 +4030,45 @@ function actualBusinessDaysForDraft(draft){
   const end = stored < draft.endDate ? stored : draft.endDate;
   return countWorkingDaysForTicket(draft.startDate, end, draft);
 }
+/* ===== 수정 기간 =====
+   티켓을 새로 파지 않고, 이미 끝난 작업에 수정 일정을 덧붙일 때 쓴다.
+   원래 마감일은 그대로 두고 수정 시작일~마감일을 따로 들고 간다. */
+function hasRevision(t){
+  return !!(t && t.revisionStart && t.revisionEnd && t.revisionEnd >= t.revisionStart);
+}
+/* 수정 기간 바 — 본 일정 뒤에 빗금 바로 덧붙인다 */
+function revisionBarsHtml(t, lane, rsISO, reISO, idxOf, extraCls, rowOffset){
+  if(!hasRevision(t)) return '';
+  return splitSegmentsByWorkDays(t.revisionStart, t.revisionEnd, t, false).map(seg=>{
+    const clip = clipRange(seg[0], seg[1], rsISO, reISO);
+    if(!clip) return '';
+    const a = idxOf(clip[0]), b = idxOf(clip[1]);
+    const showEnd = t.revisionEnd >= rsISO && t.revisionEnd <= reISO && clip[1] === t.revisionEnd;
+    return `
+      <div class="ticket-bar rev-bar ${extraCls}" data-id="${t.id}"
+           title="수정 기간 · ${escapeHtml(t.title)} · ${fmtFull(t.revisionStart)}~${fmtFull(t.revisionEnd)}"
+           style="grid-column:${a+1} / ${b+2}; grid-row:${lane + rowOffset};">
+        <div class="seg seg-main rev-seg" style="flex:1 0 0;">
+          <span class="seg-label">✏️ 수정${t.revisionNote ? ' · ' + escapeHtml(t.revisionNote) : ''}</span>
+          ${showEnd ? `<span class="edge-date end-edge">${fmtShort(t.revisionEnd)}</span>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+/* 이 티켓이 실제로 끝나는 날 (수정 기간이 있으면 그 끝) */
+function ticketSpanEnd(t){
+  if(!t) return '';
+  return (hasRevision(t) && t.revisionEnd > t.endDate) ? t.revisionEnd : t.endDate;
+}
+/* 수정 기간의 작업일수 (휴일·부재 제외) */
+function revisionWorkDays(t){
+  if(!hasRevision(t)) return 0;
+  return Math.max(
+    businessDaysBetween(t.revisionStart, t.revisionEnd) -
+    offBusinessDaysIn(t.revisionStart, t.revisionEnd, t.assignees, t.id), 0);
+}
+
 /* ===== 작업일수에서 빼는 '쉬는 날' =====
    ① 전사 휴일 — 전 인원이 들어간 부재이거나 제목이 전사휴가·대체휴일·공휴일·휴무인 것
    ② 담당자 전원이 부재인 날 — 아무도 작업할 수 없으므로 같이 뺀다
@@ -4058,6 +4114,7 @@ function expectedWorkDays(t){
   if(t.project !== '부재') days -= offBusinessDaysIn(rangeStart, t.endDate, t.assignees, t.id);
   if((t.weekendSat || t.weekendWork) && rangeIncludesWeekday(rangeStart, t.endDate, 6)) days += 1;
   if((t.weekendSun || t.weekendWork) && rangeIncludesWeekday(rangeStart, t.endDate, 0)) days += 1;
+  days += revisionWorkDays(t);        // 수정 기간도 작업일에 포함
   return Math.max(days, 0);
 }
 function isDrivePathLike(val){
@@ -4397,7 +4454,8 @@ function detectDeletions(prevIds){
 const FIELD_LABELS = {
   title:'제목', project:'프로젝트', assignees:'담당자', workType:'업무 유형', status:'상태',
   startDate:'시작일', endDate:'마감일', actualEndDate:'완료일', memo:'리소스 링크',
-  resourceLinks:'리소스 링크', sb:'SB·기획', body:'내용', sbFiles:'첨부파일', videoLength:'롱폼 영상 길이', videoGenres:'롱폼 영상 종류', resourceDeadline:'리소스 마감일',
+  resourceLinks:'리소스 링크', sb:'SB·기획', body:'내용', sbFiles:'첨부파일', videoLength:'롱폼 영상 길이', videoGenres:'롱폼 영상 종류',
+  revisionStart:'수정 시작일', revisionEnd:'수정 마감일', revisionNote:'수정 내용', resourceDeadline:'리소스 마감일',
   resourceCheckNeeded:'리소스 확인 필요', spec:'사이즈·포맷', referenceLink:'참고 링크',
   referenceLinks:'참고 링크', weekendSat:'토요일 작업', weekendSun:'일요일 작업', qty:'수량'
 };
@@ -5435,6 +5493,10 @@ const TICKET_CSV_COLUMNS = [
   ['시작일',           t=> t.startDate || ''],
   ['마감일',           t=> t.endDate || ''],
   ['완료일',           t=> t.actualEndDate || ''],
+  ['수정시작일',        t=> t.revisionStart || ''],
+  ['수정마감일',        t=> t.revisionEnd || ''],
+  ['수정내용',          t=> t.revisionNote || ''],
+  ['수정영업일',        t=> hasRevision(t) ? fmtDays(revisionWorkDays(t)) : ''],
   ['예상영업일',        t=> fmtDays(expectedWorkDays(t))],
   ['실제영업일',        t=> t.actualEndDate ? fmtDays(actualBusinessDays(t)) : ''],
   ['주말근무_토',       t=> t.weekendSat ? 'Y' : ''],
@@ -5601,7 +5663,7 @@ function assignLanes(ticketsForWorker, rangeStartISO, rangeEndISO){
      → 길게 이어지는 내 작업이 맨 윗줄에 놓여 다른 사람 행처럼 보이지 않는다 */
   const spanOf = x => Math.round((parseISO(x.re) - parseISO(x.rs)) / 86400000) + 1;
   const items = ticketsForWorker
-    .map(t=>({t, rs:t.startDate, re:t.endDate}))
+    .map(t=>({t, rs:t.startDate, re:ticketSpanEnd(t)}))
     .filter(x=> x.re>=rangeStartISO && x.rs<=rangeEndISO);
 
   items.sort((a,b)=>{
@@ -6958,7 +7020,7 @@ function renderTwoWeekBoard(){
             ${isLastSeg ? `<div class="resize-handle right" data-id="${t.id}" data-edge="end" title="마감일 변경(드래그)"></div>` : ''}
             ${(isLastSeg && chain) ? `<span class="chain-badge" title="연속 작업 ${chain.index}/${chain.size}">🔗</span>` : ''}
           </div>`;
-      }).join('');
+      }).join('') + revisionBarsHtml(t, lane, rangeStart, rangeEnd, idxOf, '', 1);
     }).join('');
 
     return `
@@ -7080,7 +7142,7 @@ function renderMonthBoard(){
             ${isLastSeg ? `<div class="resize-handle right" data-id="${t.id}" data-edge="end" title="마감일 변경(드래그)"></div>` : ''}
             ${(isLastSeg && chain) ? `<span class="chain-badge" title="연속 작업 ${chain.index}/${chain.size}">🔗</span>` : ''}
           </div>`;
-      }).join('');
+      }).join('') + revisionBarsHtml(t, lane, wsISO, weISO, idxOf, 'month-bar ' + (monthFilterWorker?'':'thin'), 2);
     }).join('');
 
     return `<div class="month-week" data-ws="${wsISO}" style="grid-template-rows:${rowTemplate};">${bgCells}${bars}</div>`;
@@ -7106,7 +7168,7 @@ function renderBoardSummary(){
   const today = todayISO();
   /* 완료해야 하는 날(마감일) 기준으로 급한 것부터 */
   const upcoming = TICKETS.filter(t=> ticketStatus(t)==='예정')
-    .sort((a,b)=> (a.endDate || '').localeCompare(b.endDate || '') ||
+    .sort((a,b)=> ticketSpanEnd(a).localeCompare(ticketSpanEnd(b)) ||
                   (a.startDate || '').localeCompare(b.startDate || ''));
 
   /* ---------- 이번주 작업 현황 ----------
@@ -7127,7 +7189,7 @@ function renderBoardSummary(){
   const wwVisible = visibleWorkers();      // 달력에서 숨긴 작업자는 여기서도 빼준다
   const weekPool = TICKETS.filter(t=>
     t.project !== '부재' &&
-    t.endDate >= wwMon && t.startDate <= wwSun &&
+    ticketSpanEnd(t) >= wwMon && t.startDate <= wwSun &&
     ['예정','완료','보류'].includes(ticketStatus(t)) &&
     (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
@@ -7200,7 +7262,7 @@ function renderBoardSummary(){
   const bandSun = toISO(addDays(parseISO(bandMon), 6));
   const weekBandPool = TICKETS.filter(t=>
     t.project !== '부재' &&
-    t.endDate >= bandMon && t.startDate <= bandSun &&
+    ticketSpanEnd(t) >= bandMon && t.startDate <= bandSun &&
     ['예정','완료','보류'].includes(ticketStatus(t)) &&
     (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
@@ -7295,7 +7357,7 @@ function renderBoardSummary(){
   const [upMonthS, upMonthE] = monthRange(upMonthOffset);
   const upMonthPool = TICKETS.filter(t=>
     t.project !== '부재' &&
-    t.endDate >= upMonthS && t.startDate <= upMonthE &&
+    ticketSpanEnd(t) >= upMonthS && t.startDate <= upMonthE &&
     (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
   const upMonthLabel = `${parseISO(upMonthS).getFullYear()}년 ${parseISO(upMonthS).getMonth()+1}월`;
@@ -7322,14 +7384,15 @@ function renderBoardSummary(){
           ${upcoming.map(t=>{
             /* 마감일까지 남은 영업일. 이미 지난 마감은 D+n 으로 빨갛게.
                지난 날은 마감일 '다음 날'부터 세므로 하루만 밀려도 D+1 로 나온다. */
-            const overdue = t.endDate < today;
+            const dueISO = ticketSpanEnd(t);           // 수정 기간이 있으면 그 끝이 진짜 마감
+            const overdue = dueISO < today;
             const ddayHtml = overdue
-              ? `<b class="dday-over">D+${Math.max(businessDaysBetween(toISO(addDays(parseISO(t.endDate), 1)), today), 1)}</b>`
-              : `D-${Math.max(businessDaysBetween(today, t.endDate) - 1, 0)}`;
+              ? `<b class="dday-over">D+${Math.max(businessDaysBetween(toISO(addDays(parseISO(dueISO), 1)), today), 1)}</b>`
+              : `D-${Math.max(businessDaysBetween(today, dueISO) - 1, 0)}`;
             const needsResourceCheck = !!t.resourceCheckNeeded;
             const isAbsenceRow = t.project==='부재';
             return `<tr class="ticket-row ${isFixedEventTicket(t)?'tr-fixed-event':''} ${isAbsenceRow?'tr-absence':''}" data-id="${t.id}" style="cursor:pointer;">
-              <td class="dday-cell">${fmtShort(t.endDate)} (${ddayHtml})</td>
+              <td class="dday-cell">${fmtShort(dueISO)}${hasRevision(t)?'<span class="rev-dot" title="수정 기간">✏️</span>':''} (${ddayHtml})</td>
               <td class="res-flag-cell">${needsResourceCheck?'<span class="resource-flag-icon" title="리소스 마감일까지 도착 확인이 필요합니다">❗</span>':''}</td>
               <td>${whoBadgeHtml(t)}<b class="ww-proj" style="color:${PROJECT_COLORS[t.project] || '#555'}">${escapeHtml(t.project)}</b>${escapeHtml(t.title)}${qtyBadgeAllTypes(t)}</td>
               <td>${renderResourceCell(t)}</td>
@@ -8522,6 +8585,30 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
             <input type="date" id="fEnd" value="${t?t.endDate:(presetEnd||'')}">
           </div>
         </div>
+        <div class="field rev-field">
+          <label style="display:flex; align-items:center; gap:7px; cursor:pointer; font-weight:800;">
+            <input type="checkbox" id="fHasRevision" ${t && hasRevision(t) ? 'checked' : ''}>
+            ✏️ 수정 기간 추가
+            <span class="hint" style="font-weight:600;">티켓을 새로 만들지 않고 이 티켓에 수정 일정을 덧붙입니다</span>
+          </label>
+          <div id="revDateWrapper" style="display:${t && hasRevision(t) ? 'block' : 'none'};">
+            <div class="rev-dates">
+              <div class="field">
+                <label>수정 시작일</label>
+                <input type="date" id="fRevStart" value="${t && t.revisionStart ? t.revisionStart : ''}">
+              </div>
+              <div class="field">
+                <label>수정 마감일</label>
+                <input type="date" id="fRevEnd" value="${t && t.revisionEnd ? t.revisionEnd : ''}">
+              </div>
+            </div>
+            <div class="field" style="margin-top:9px; margin-bottom:0;">
+              <label>수정 내용 <span class="hint">(선택)</span></label>
+              <input type="text" id="fRevNote" maxlength="60" placeholder="예) 피드백 반영 재편집"
+                     value="${t && t.revisionNote ? escapeHtml(t.revisionNote) : ''}">
+            </div>
+          </div>
+        </div>
         ${t ? `
         <div class="field" style="margin-top:-6px; margin-bottom:14px;">
           <button type="button" class="btn btn-jump" id="mJumpToBoard" style="display:inline-flex; align-items:center; gap:6px; padding:7px 12px; font-size:12.5px;">📅 보드에서 일정 위치 보기</button>
@@ -8975,7 +9062,16 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
       if(sat && rangeIncludesWeekday(effectiveStart, e, 6)) days += 1;
       if(sun && rangeIncludesWeekday(effectiveStart, e, 0)) days += 1;
       days = Math.max(days, 0);
-      el.innerHTML = fmtDays(days) + '일' + escapeHtml(perUnitSuffix(days)) +
+      /* 수정 기간이 켜져 있으면 그 작업일도 더해 보여준다 */
+      let revDays = 0;
+      if(revChk && revChk.checked && revStartEl.value && revEndEl.value && revEndEl.value >= revStartEl.value){
+        revDays = Math.max(
+          businessDaysBetween(revStartEl.value, revEndEl.value) -
+          offBusinessDaysIn(revStartEl.value, revEndEl.value, selAssignees, editingId), 0);
+      }
+      const total = days + revDays;
+      el.innerHTML = fmtDays(total) + '일' + escapeHtml(perUnitSuffix(total)) +
+        (revDays > 0 ? ` <span class="rev-chip">본 ${fmtDays(days)}일 + 수정 ${fmtDays(revDays)}일</span>` : '') +
         (off > 0 ? ` <span class="off-note">(휴일·부재 ${off}일 제외)</span>` : '');
     }
     else { el.innerHTML = '-'; }
@@ -8995,6 +9091,32 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
       el.textContent = fmtDays(actualDays) + '일' + perUnitSuffix(actualDays);
     } else { el.textContent = '-'; }
   }
+  const revChk = overlay.querySelector('#fHasRevision');
+  const revWrap = overlay.querySelector('#revDateWrapper');
+  const revStartEl = overlay.querySelector('#fRevStart');
+  const revEndEl = overlay.querySelector('#fRevEnd');
+  function syncRevisionField(){
+    if(!revChk || !revWrap) return;
+    revWrap.style.display = revChk.checked ? 'block' : 'none';
+    if(revChk.checked && !revStartEl.value){
+      /* 처음 켜면 마감일 다음 영업일부터 하루짜리로 채워준다 */
+      const base = overlay.querySelector('#fEnd').value;
+      if(base){
+        const st = nextBusinessDay(base);
+        revStartEl.value = st;
+        if(!revEndEl.value) revEndEl.value = st;
+      }
+    }
+    markRequired('revDateWrapper', !revChk.checked || (!!revStartEl.value && !!revEndEl.value));
+    updateDays();
+  }
+  if(revChk) revChk.onchange = syncRevisionField;
+  if(revStartEl) revStartEl.oninput = ()=>{
+    if(revEndEl.value && revEndEl.value < revStartEl.value) revEndEl.value = revStartEl.value;
+    updateDays();
+  };
+  if(revEndEl) revEndEl.oninput = ()=> updateDays();
+
   overlay.querySelector('#fStart').oninput = ()=>{ updateDays(); updateActualDays(); };
   overlay.querySelector('#fEnd').oninput = ()=>{ updateDays(); updateActualDays(); };
   overlay.querySelector('#fResourceDeadline').oninput = updateDays;
@@ -9117,6 +9239,11 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     if(!title) errors.push('제목을 입력해주세요.');
     if(!selProject) errors.push('프로젝트를 선택해주세요.');
     if(!selAssignees.length) errors.push('담당자를 한 명 이상 선택해주세요.');
+    const revOn = !!(revChk && revChk.checked);
+    if(revOn){
+      if(!revStartEl.value || !revEndEl.value) errors.push('수정 시작일과 수정 마감일을 모두 입력해주세요.');
+      else if(revEndEl.value < revStartEl.value) errors.push('수정 마감일이 수정 시작일보다 빠릅니다.');
+    }
     if(!start || !end) errors.push('시작일과 마감일을 모두 입력해주세요.');
     if(start && end && end < start) errors.push('마감일은 시작일보다 빠를 수 없습니다.');
     if(selStatus==='완료' && start && actualEnd && actualEnd < start) errors.push('완료일은 시작일보다 빠를 수 없습니다.');
@@ -9149,6 +9276,9 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     if(savedTitle !== title) showToast(`제목에서 프로젝트명을 뺐습니다 → ${savedTitle}`);
     const payload = {
       title: savedTitle, project:selProject, assignees:selAssignees,
+      revisionStart: revOn ? revStartEl.value : '',
+      revisionEnd:   revOn ? revEndEl.value   : '',
+      revisionNote:  revOn ? (overlay.querySelector('#fRevNote').value || '').trim() : '',
       status: isAbsenceSave ? null : selStatus,
       body: (overlay.querySelector('#fBody') ? overlay.querySelector('#fBody').value.trim() : ''),
       sbFiles: cleanAttachList(),
