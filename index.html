@@ -2255,7 +2255,7 @@ let reportEnd = null;
 
 /* ============================= 모바일 버전 상태 ============================= */
 /* 배포 버전 - 브라우저가 옛 파일을 캐시하고 있는지 확인용 */
-const APP_VERSION = 'v2026.12.23-3';
+const APP_VERSION = 'v2026.12.23-7';
 let deviceMode = 'pc'; // 'pc' | 'mobile'
 let mobileMenuOpen = false;
 let mobileImmersive = false; // 모바일 전체화면(몰입) 모드: PC/모바일 전환 버튼을 숨기고 여백 없이 화면에 꽉 채움
@@ -3960,9 +3960,13 @@ function fmtDays(n){
 }
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now()+'-'+Math.random().toString(16).slice(2)); }
 
-const STATUS_LIST = ['예정','완료','보류'];
-const STATUS_COLORS = { '예정':'#0F6E63', '완료':'#9AA1AC', '보류':'#B8790F' };
-const STATUS_CHIP_CLASS = { '예정':'status-progress', '완료':'status-done', '보류':'status-hold' };
+const STATUS_LIST = ['예정','완료','수정완료','보류'];
+const STATUS_COLORS = { '예정':'#0F6E63', '완료':'#9AA1AC', '수정완료':'#6E7A8A', '보류':'#B8790F' };
+const STATUS_CHIP_CLASS = { '예정':'status-progress', '완료':'status-done', '수정완료':'status-done', '보류':'status-hold' };
+/* 끝난 것으로 보는 상태 — 보드에서 완료 처리되고 통계에서도 완료로 센다 */
+const DONE_STATUSES = ['완료','수정완료'];
+function isDoneStatus(st){ return DONE_STATUSES.includes(st); }
+function isTicketDone(t){ return isDoneStatus(ticketStatus(t)); }
 /* '작업중'은 더 이상 쓰지 않는다. 예전 데이터는 '예정'으로 읽는다 */
 const STATUS_ALIASES = { '작업중':'예정' };
 function normalizeStatus(v){ return STATUS_ALIASES[v] || v; }
@@ -4017,7 +4021,7 @@ function actualBusinessDays(t){
   // 완료일(actualEndDate)이 없어도 완료 상태이면 마감일을 완료일로 사용해 계산한다.
   // 단, 마감일보다 늦게 저장된 actualEndDate도 마감일로 클램프한다 (실제 소요일이 마감일을 초과해 늘어나면 안 됨).
   if(!t.startDate || !t.endDate) return null;
-  const stored = t.actualEndDate || (ticketStatus(t)==='완료' ? t.endDate : null);
+  const stored = t.actualEndDate || (isTicketDone(t) ? ticketSpanEnd(t) : null);
   if(!stored) return null;
   const end = stored < t.endDate ? stored : t.endDate;
   return countWorkingDaysForTicket(t.startDate, end, t);
@@ -4025,7 +4029,7 @@ function actualBusinessDays(t){
 // 모달·검색에서 동일한 값을 보장하도록 draft 버전 헬퍼
 function actualBusinessDaysForDraft(draft){
   if(!draft.startDate || !draft.endDate) return null;
-  const stored = draft.actualEndDate || (ticketStatus(draft)==='완료' ? draft.endDate : null);
+  const stored = draft.actualEndDate || (isDoneStatus(ticketStatus(draft)) ? ticketSpanEnd(draft) : null);
   if(!stored) return null;
   const end = stored < draft.endDate ? stored : draft.endDate;
   return countWorkingDaysForTicket(draft.startDate, end, draft);
@@ -4039,17 +4043,18 @@ function hasRevision(t){
 /* 수정 기간 바 — 본 일정 뒤에 빗금 바로 덧붙인다 */
 function revisionBarsHtml(t, lane, rsISO, reISO, idxOf, extraCls, rowOffset){
   if(!hasRevision(t)) return '';
+  const doneCls = isTicketDone(t) ? 'tb-done' : '';
+  const tip = `${t.title} · ${t.project} · 수정 ${fmtFull(t.revisionStart)}~${fmtFull(t.revisionEnd)}${t.revisionNote ? ' · ' + t.revisionNote : ''}`;
   return splitSegmentsByWorkDays(t.revisionStart, t.revisionEnd, t, false).map(seg=>{
     const clip = clipRange(seg[0], seg[1], rsISO, reISO);
     if(!clip) return '';
     const a = idxOf(clip[0]), b = idxOf(clip[1]);
     const showEnd = t.revisionEnd >= rsISO && t.revisionEnd <= reISO && clip[1] === t.revisionEnd;
     return `
-      <div class="ticket-bar rev-bar ${extraCls}" data-id="${t.id}"
-           title="수정 기간 · ${escapeHtml(t.title)} · ${fmtFull(t.revisionStart)}~${fmtFull(t.revisionEnd)}"
+      <div class="ticket-bar rev-bar ${extraCls} ${doneCls}" data-id="${t.id}" title="${escapeHtml(tip)}"
            style="grid-column:${a+1} / ${b+2}; grid-row:${lane + rowOffset};">
         <div class="seg seg-main rev-seg" style="flex:1 0 0;">
-          <span class="seg-label">✏️ 수정${t.revisionNote ? ' · ' + escapeHtml(t.revisionNote) : ''}</span>
+          <span class="seg-label">${wtPrefixOf(t)}<b>[${escapeHtml(t.project)}]</b> ${escapeHtml(t.title)}${qtyBadge(t)}</span>
           ${showEnd ? `<span class="edge-date end-edge">${fmtShort(t.revisionEnd)}</span>` : ''}
         </div>
       </div>`;
@@ -5667,8 +5672,8 @@ function assignLanes(ticketsForWorker, rangeStartISO, rangeEndISO){
     .filter(x=> x.re>=rangeStartISO && x.rs<=rangeEndISO);
 
   items.sort((a,b)=>{
-    const da = ticketStatus(a.t) === '완료' ? 1 : 0;
-    const db = ticketStatus(b.t) === '완료' ? 1 : 0;
+    const da = isTicketDone(a.t) ? 1 : 0;
+    const db = isTicketDone(b.t) ? 1 : 0;
     if(da !== db) return da - db;                 // 미완료 먼저
     const sa = spanOf(a), sb = spanOf(b);
     if(sa !== sb) return sb - sa;                 // 긴 작업 먼저
@@ -5849,7 +5854,7 @@ function renderMobileTicketChip(t){
   const status = ticketStatus(t);
   const color = isAbsence ? NO_TYPE_COLOR : (ticketWorkTypes(t).length ? (WORK_TYPE_COLORS[ticketWorkTypes(t)[0]] || '#666') : NO_TYPE_COLOR);
   const needsResourceCheck = !isAbsence && t.resourceCheckNeeded && (status==='예정');
-  return `<div class="mobile-ticket-chip ${isAbsence?'absence-bar':''} ${status==='완료'?'mobile-chip-done':''}" data-id="${t.id}" style="background:${color};${wtInkOf(t)}" title="${escapeHtml(t.title)}">${needsResourceCheck?'❗ ':''}${wtPrefixOf(t)}[${escapeHtml(t.project)}] ${escapeHtml(t.title)}</div>`;
+  return `<div class="mobile-ticket-chip ${isAbsence?'absence-bar':''} ${isDoneStatus(status)?'mobile-chip-done':''}" data-id="${t.id}" style="background:${color};${wtInkOf(t)}" title="${escapeHtml(t.title)}">${needsResourceCheck?'❗ ':''}${wtPrefixOf(t)}[${escapeHtml(t.project)}] ${escapeHtml(t.title)}</div>`;
 }
 
 /* ---------- 모바일 주간(1주) 보드 : 가로형 ---------- */
@@ -5935,7 +5940,7 @@ function renderMobileWeekBoard(){
       const span = b - a + 1;
       const label = isAbs ? t.title : `${wtIconsOf(t)}${t.title}`;
       const title = `${t.title} · ${t.project}${wtLabelOf(t)?' · '+wtLabelOf(t):''} · ${fmtFull(t.startDate)}~${fmtFull(t.endDate)}`;
-      return `<div class="mw-bar ${isAbs?'absence':''} ${ticketStatus(t)==='완료'?'done':''}" data-id="${t.id}"
+      return `<div class="mw-bar ${isAbs?'absence':''} ${isTicketDone(t)?'done':''}" data-id="${t.id}"
                    title="${escapeHtml(title)}"
                    style="grid-column:${a+1} / span ${span}; grid-row:${lane+1}; background:${color};${wtInkOf(t)}">
                 <span>${escapeHtml(label)}</span>
@@ -6018,7 +6023,7 @@ function renderMobileResourceSection(){
   const list = TICKETS.filter(t=>{
     if(t.project === '부재' || !t.resourceCheckNeeded) return false;
     const st = ticketStatus(t);
-    if(st === '완료') return false;
+    if(isDoneStatus(st)) return false;
     if(!(t.assignees||[]).some(a=> vis.includes(a))) return false;
     const dl = t.resourceDeadline;
     // 리소스 마감일이 이번 주이거나, 작업 기간이 이번 주에 걸쳐 있으면 표시
@@ -6932,7 +6937,7 @@ function renderTwoWeekBoard(){
       const idxOf = iso => Math.round((parseISO(iso)-parseISO(rangeStart))/86400000);
       const color = ticketWorkTypes(t).length ? (WORK_TYPE_COLORS[ticketWorkTypes(t)[0]] || '#666') : NO_TYPE_COLOR;
       const status = ticketStatus(t);
-      const statusCls = status==='완료' ? 'tb-done' : status==='보류' ? 'tb-hold' : '';
+      const statusCls = isDoneStatus(status) ? 'tb-done' : status==='보류' ? 'tb-hold' : '';
       const title = `[미배정] ${t.title} · ${t.project}${wtLabelOf(t)?' · '+wtLabelOf(t):''} · ${fmtFull(t.startDate)}~${fmtFull(t.endDate)} (담당자 배정 전 임시 보관 · 통계에 집계되지 않음)`;
       const segments = splitSegmentsByWorkDays(t.startDate, t.endDate, t, false);
       return segments.map((seg, segIdx)=>{
@@ -6990,11 +6995,11 @@ function renderTwoWeekBoard(){
       const chain = chains[t.id];
       const isAbsence = t.project === '부재';
       const status = ticketStatus(t);
-      const statusCls = status==='완료' ? 'tb-done' : status==='보류' ? 'tb-hold' : '';
+      const statusCls = isDoneStatus(status) ? 'tb-done' : status==='보류' ? 'tb-hold' : '';
       const days_bd = expectedWorkDays(t);
       const actual = actualBusinessDays(t);
 
-      const title = `${t.title} · ${t.project}${wtLabelOf(t)?' · '+wtLabelOf(t):''} · ${status} · ${fmtFull(t.startDate)}~${fmtFull(t.endDate)}${isAbsence?'':` (예상 ${fmtDays(days_bd)}영업일${status==='완료'&&actual!==null?`, 실제 ${fmtDays(actual)}영업일`:''})`}${t.resourceDeadline?` · 리소스 마감 ${fmtFull(t.resourceDeadline)}`:''}${t.spec?` · 사양: ${t.spec}`:''}`;
+      const title = `${t.title} · ${t.project}${wtLabelOf(t)?' · '+wtLabelOf(t):''} · ${status} · ${fmtFull(t.startDate)}~${fmtFull(t.endDate)}${isAbsence?'':` (예상 ${fmtDays(days_bd)}영업일${isDoneStatus(status)&&actual!==null?`, 실제 ${fmtDays(actual)}영업일`:''})`}${t.resourceDeadline?` · 리소스 마감 ${fmtFull(t.resourceDeadline)}`:''}${t.spec?` · 사양: ${t.spec}`:''}`;
 
       // 부재를 포함한 모든 티켓은 주말(비근무일)에 바가 끊기고, '주말 출근 필요' 체크가 있을 때만 이어서 표기
       const segments = splitSegmentsByWorkDays(t.startDate, t.endDate, t, false);
@@ -7118,10 +7123,10 @@ function renderMonthBoard(){
             : (ticketWorkTypes(t).length ? (WORK_TYPE_COLORS[ticketWorkTypes(t)[0]] || '#666') : NO_TYPE_COLOR));
       const chain = chains[t.id];
       const status = ticketStatus(t);
-      const statusCls = status==='완료' ? 'tb-done' : status==='보류' ? 'tb-hold' : '';
+      const statusCls = isDoneStatus(status) ? 'tb-done' : status==='보류' ? 'tb-hold' : '';
       const days_bd = expectedWorkDays(t);
       const actual = actualBusinessDays(t);
-      const title = `${t.title} · ${t.project}${wtLabelOf(t)?' · '+wtLabelOf(t):''} · ${t.assignees.join(',')} · ${status} · ${fmtFull(t.startDate)}~${fmtFull(t.endDate)}${isAbsence?'':` (예상 ${fmtDays(days_bd)}영업일${status==='완료'&&actual!==null?`, 실제 ${fmtDays(actual)}영업일`:''})`}${t.resourceDeadline?` · 리소스 마감 ${fmtFull(t.resourceDeadline)}`:''}${t.spec?` · 사양: ${t.spec}`:''}`;
+      const title = `${t.title} · ${t.project}${wtLabelOf(t)?' · '+wtLabelOf(t):''} · ${t.assignees.join(',')} · ${status} · ${fmtFull(t.startDate)}~${fmtFull(t.endDate)}${isAbsence?'':` (예상 ${fmtDays(days_bd)}영업일${isDoneStatus(status)&&actual!==null?`, 실제 ${fmtDays(actual)}영업일`:''})`}${t.resourceDeadline?` · 리소스 마감 ${fmtFull(t.resourceDeadline)}`:''}${t.spec?` · 사양: ${t.spec}`:''}`;
 
       // 부재를 포함한 모든 티켓은 주말(비근무일)에 바가 끊기고, '주말 출근 필요' 체크가 있을 때만 이어서 표기
       const segments = splitSegmentsByWorkDays(t.startDate, t.endDate, t, false);
@@ -7182,7 +7187,7 @@ function renderBoardSummary(){
     {key:'기획',   icon:'📝', types:['기획']},
     {key:'기타',   icon:'📦', types:['언리얼','회의','외근','etc']}
   ];
-  const WEEK_STATUS_ORDER = {'예정':0, '보류':1, '완료':2};
+  const WEEK_STATUS_ORDER = {'예정':0, '보류':1, '완료':2, '수정완료':3};
 
   const wwMon = toISO(mondayOf(parseISO(todayISO())));
   const wwSun = toISO(addDays(parseISO(wwMon), 6));
@@ -7190,7 +7195,7 @@ function renderBoardSummary(){
   const weekPool = TICKETS.filter(t=>
     t.project !== '부재' &&
     ticketSpanEnd(t) >= wwMon && t.startDate <= wwSun &&
-    ['예정','완료','보류'].includes(ticketStatus(t)) &&
+    ['예정','완료','수정완료','보류'].includes(ticketStatus(t)) &&
     (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
   /* 건수는 티켓 개수가 아니라 티켓 안에서 지정한 유형별 수량(이미지 3건 등)을 합해서 센다 */
@@ -7236,7 +7241,7 @@ function renderBoardSummary(){
   };
   const wwArrow = key => weekWorkSortKey === key ? (weekWorkSortDesc ? ' ▼' : ' ▲') : '';
   const wwStatusChip = st=>{
-    const cls = st === '완료' ? 'done' : (st === '보류' ? 'hold' : 'plan');
+    const cls = isDoneStatus(st) ? 'done' : (st === '보류' ? 'hold' : 'plan');
     return `<span class="ww-status ${cls}">${st}</span>`;
   };
 
@@ -7263,7 +7268,7 @@ function renderBoardSummary(){
   const weekBandPool = TICKETS.filter(t=>
     t.project !== '부재' &&
     ticketSpanEnd(t) >= bandMon && t.startDate <= bandSun &&
-    ['예정','완료','보류'].includes(ticketStatus(t)) &&
+    ['예정','완료','수정완료','보류'].includes(ticketStatus(t)) &&
     (isReserveTicket(t) || (t.assignees || []).some(a=> wwVisible.includes(a)))
   );
   const wwSummaryHtml = summaryBandHtml(weekBandPool);
@@ -7334,7 +7339,7 @@ function renderBoardSummary(){
       </div>
       <p class="card-sub">위 합계는 화살표로 고른 주 · 아래 목록은 이번 주(${fmtShort(wwMon)} ~ ${fmtShort(wwSun)}) 기준입니다 · 달력에서 숨긴 작업자는 양쪽 다 제외됩니다</p>
       <div class="ww-filters" id="wwFilters">
-        ${['전체','예정','완료','보류'].map(st=>`
+        ${['전체','예정','완료','수정완료','보류'].map(st=>`
           <div class="ww-chip ${weekWorkStatus===st?'selected':''} ${st!=='전체'?'s-'+({'완료':'done','보류':'hold','예정':'plan'}[st]):''}" data-status="${st}">
             ${st}<em>${wwCount(st)}</em>
           </div>`).join('')}
@@ -8712,7 +8717,7 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     overlay.querySelector('#expectedDaysFieldWrapper').style.display = isAbsence ? 'none' : 'block';
     if(isAbsence){
       overlay.querySelector('#completionField').style.display = 'none';
-    } else if(selStatus==='완료'){
+    } else if(isDoneStatus(selStatus)){
       overlay.querySelector('#completionField').style.display = 'block';
     }
     const label = overlay.querySelector('#resourceFieldLabel');
@@ -8737,11 +8742,15 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
       p.classList.add('selected');
       const c = STATUS_COLORS[selStatus];
       p.style.cssText = `border-color:${c};background:${c}22;color:${c}`;
-      overlay.querySelector('#completionField').style.display = (selStatus==='완료') ? 'block' : 'none';
-      if(selStatus==='완료' && prevStatus!=='완료'){
+      overlay.querySelector('#completionField').style.display = isDoneStatus(selStatus) ? 'block' : 'none';
+      if(isDoneStatus(selStatus) && !isDoneStatus(prevStatus)){
         // '완료'로 처음 전환하는 순간에는 마감일을 그대로 완료일 기본값으로 채워준다.
         // 생각보다 일찍 끝난 경우에만 사용자가 이 필드를 수동으로 앞당기면 된다.
-        const endVal = overlay.querySelector('#fEnd').value;
+        /* 수정완료로 바꾼 경우엔 수정 마감일이 실제로 끝난 날이다 */
+        const revEndVal = (overlay.querySelector('#fHasRevision') || {}).checked
+          ? ((overlay.querySelector('#fRevEnd') || {}).value || '') : '';
+        const endVal = (selStatus === '수정완료' && revEndVal)
+          ? revEndVal : overlay.querySelector('#fEnd').value;
         if(endVal){ const _aeEl = overlay.querySelector('#fActualEnd'); if(_aeEl) _aeEl.value = endVal; }
       }
       updateActualDays();
@@ -9082,8 +9091,11 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     // 저장된 완료일(actualEndDate)이 있으면 그것을 종점으로 사용해 검색·CSV와 동일 값을 보장한다.
     // 단, 실제 소요일은 마감일을 초과해 늘어나면 의미가 어긋나므로 마감일로 클램프한다.
     const stored = (t && t.actualEndDate) ? t.actualEndDate : '';
-    let ae = stored || (selStatus==='완료' ? endNow : '');
-    if(ae && endNow && ae > endNow) ae = endNow;
+    const revOnNow = (overlay.querySelector('#fHasRevision') || {}).checked;
+    const revEndNow = revOnNow ? (overlay.querySelector('#fRevEnd') || {}).value : '';
+    const capEnd = (revEndNow && revEndNow > endNow) ? revEndNow : endNow;   // 수정 기간까지가 실제 마감
+    let ae = stored || (isDoneStatus(selStatus) ? capEnd : '');
+    if(ae && capEnd && ae > capEnd) ae = capEnd;
     const el = overlay.querySelector('#actualDaysVal');
     if(!el) return;
     if(s && ae && ae>=s){
@@ -9217,7 +9229,11 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     const end = overlay.querySelector('#fEnd').value;
     const actualEndEl = overlay.querySelector('#fActualEnd');
     // 완료일 입력이 없는 경우(자동 계산 모드)에는 마감일을 완료일로 사용
-    const actualEnd = actualEndEl ? actualEndEl.value : (selStatus==='완료' ? end : '');
+    const revEndForDone = (overlay.querySelector('#fHasRevision') || {}).checked
+      ? (overlay.querySelector('#fRevEnd') || {}).value || '' : '';
+    /* 수정완료는 수정 마감일이 실제로 끝난 날 */
+    const doneDate = (selStatus === '수정완료' && revEndForDone) ? revEndForDone : end;
+    const actualEnd = actualEndEl ? actualEndEl.value : (isDoneStatus(selStatus) ? doneDate : '');
     const resourceLinks = Array.from(overlay.querySelectorAll('#resourceInputs input')).map(x=>x.value.trim()).filter(Boolean);
     const memo = resourceLinks[0] || '';
     const sb = selProject==='부재' ? '' : overlay.querySelector('#fSB').value.trim();
@@ -9246,7 +9262,7 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
     }
     if(!start || !end) errors.push('시작일과 마감일을 모두 입력해주세요.');
     if(start && end && end < start) errors.push('마감일은 시작일보다 빠를 수 없습니다.');
-    if(selStatus==='완료' && start && actualEnd && actualEnd < start) errors.push('완료일은 시작일보다 빠를 수 없습니다.');
+    if(isDoneStatus(selStatus) && start && actualEnd && actualEnd < start) errors.push('완료일은 시작일보다 빠를 수 없습니다.');
     if(!selWorkTypes.length && selProject!=='부재') errors.push('업무 유형을 1개 이상 선택해주세요.');
     if(selProject!=='부재' && needsLongformMeta(selWorkTypes) && !selVideoLength)
       errors.push('롱폼 영상은 영상 길이를 선택해주세요.');
@@ -9288,7 +9304,7 @@ function openModal(id, presetProject, presetStart, presetEnd, presetAssignee){
       videoLength: (!isAbsenceSave && needsLongformMeta(selWorkTypes)) ? selVideoLength : null,
       videoGenres: (!isAbsenceSave && needsLongformMeta(selWorkTypes)) ? [...selVideoGenres] : [],
       startDate:start, endDate:end,
-      actualEndDate: (!isAbsenceSave && selStatus==='완료') ? (actualEnd || end || null) : null,
+      actualEndDate: (!isAbsenceSave && isDoneStatus(selStatus)) ? (actualEnd || doneDate || null) : null,
       memo, resourceLinks: isAbsenceSave ? [] : resourceLinks, sb: isAbsenceSave ? '' : sb, resourceDeadline: (isAbsenceSave || !resourceDeadline) ? null : resourceDeadline,
       resourceCheckNeeded: isAbsenceSave ? false : !!resourceCheckNeeded,
       spec: isAbsenceSave ? '' : spec, referenceLink: isAbsenceSave ? '' : referenceLink, referenceLinks: isAbsenceSave ? [] : referenceLinks,
